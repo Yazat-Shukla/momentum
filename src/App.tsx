@@ -10,6 +10,7 @@ import { addLearningLog, addProblem, deleteLearningLog, deleteProblem, exportSta
 import { formatDuration, makeId, slugFromTitle } from './lib/helpers';
 import { localDateKey, prettyDate, shortDate } from './lib/date';
 import './styles.css';
+import LeetCodeStatsPanel from './components/leetcode/LeetCodeStatsPanel';
 
 type Page = 'overview' | 'leetcode' | 'roadmap' | 'timeline' | 'settings';
 
@@ -216,6 +217,7 @@ function LeetCodePage({ data, selectedDate, setSelectedDate, onAdd, onDelete }: 
       <StatCard icon={<CheckCircle2 size={17}/>} label="Logged solves" value={String(total)} meta="Since tracking began" accent="green"/>
       <StatCard icon={<CalendarDays size={17}/>} label="Active days" value={String(daysActive)} meta="Days with a logged solve" accent="blue"/>
     </div>
+    <LeetCodeStatsPanel profileUrl={data.settings.leetcodeProfile}/>
     <section className="panel leetcode-today-panel">
       <div className="panel-heading responsive-heading"><div><span className="section-kicker">DATE-WISE GOAL</span><h2>Daily solve log</h2></div><input className="date-input" type="date" value={selectedDate} min={data.settings.trackingStart} max={localDateKey()} onChange={(event) => setSelectedDate(event.target.value)}/></div>
       <div className="date-progress-head"><div><strong>{entries.length} of {data.settings.dailyTarget}</strong><span> questions completed on {prettyDate(selectedDate)}</span></div><strong className="progress-percent">{dailyPercent}%</strong></div>
