@@ -1,0 +1,34 @@
+node_modules/
+dist/
+.tauri/
+src-tauri/target/
+*.db
+*.db-shm
+*.db-wal
+.env
+
+# Dependencies
+node_modules/
+.venv/
+backend/.venv/
+
+# Build output
+dist/
+src-tauri/target/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Local databases
+*.db
+*.db-wal
+*.db-shm
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Old patch extraction
+momentum-snapshot-refresh-0.4/

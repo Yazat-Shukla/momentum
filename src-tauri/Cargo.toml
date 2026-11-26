@@ -1,0 +1,18 @@
+[package]
+name = "momentum-tracker"
+version = "0.1.0"
+description = "A local-first learning progress tracker"
+authors = ["Momentum Tracker"]
+edition = "2021"
+
+[lib]
+name = "momentum_tracker_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde_json = "1.0.154"
+tauri = { version = "2", features = [] }
+tauri-plugin-sql = { version = "2", features = ["sqlite"] }

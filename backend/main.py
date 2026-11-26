@@ -1,0 +1,189 @@
+"""Local FastAPI service for manually refreshed LeetCode profile snapshots."""
+
+import asyncio
+import json
+import re
+from contextlib import asynccontextmanager
+from datetime import datetime
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+import cache
+from leetcode import LeetCodeClient, UpstreamUnavailable, UserNotFound
+
+# One upstream attempt per explicit refresh click. The client still applies a
+# small minimum interval to avoid accidental rapid repeat requests.
+client = LeetCodeClient(min_delay=2.0, max_retries=1)
+_inflight: dict[str, asyncio.Task[dict[str, Any]]] = {}
+
+DEFAULT_ORIGINS = [
+    "http://localhost:1420",
+    "http://127.0.0.1:1420",
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+    "tauri://localhost",
+]
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    cache.init()
+    try:
+        yield
+    finally:
+        await client.close()
+
+
+app = FastAPI(title="Momentum Stats API", version="0.2.0", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=DEFAULT_ORIGINS,
+    allow_methods=["GET", "DELETE"],
+    allow_headers=["*"],
+)
+
+
+class Difficulty(BaseModel):
+    easy: int = 0
+    medium: int = 0
+    hard: int = 0
+
+
+class StatsResponse(BaseModel):
+    username: str
+    ranking: int = 0
+    totalSolved: int = 0
+    difficulty: Difficulty = Field(default_factory=Difficulty)
+    streak: int = 0
+    tagCounts: dict[str, int] = Field(default_factory=dict)
+    # Exact local timestamp saved at refresh time, not recalculated on reads.
+    lastSynced: str
+
+
+def normalize(raw: dict[str, Any]) -> dict[str, Any]:
+    submit_stats = (raw.get("submitStatsGlobal") or {}).get("acSubmissionNum") or []
+    counts = {
+        item.get("difficulty"): int(item.get("count", 0))
+        for item in submit_stats
+        if isinstance(item, dict)
+    }
+
+    tags: dict[str, int] = {}
+    tag_groups = raw.get("tagProblemCounts") or {}
+    for tier in ("fundamental", "intermediate", "advanced"):
+        for tag in tag_groups.get(tier) or []:
+            if not isinstance(tag, dict):
+                continue
+            name = tag.get("tagName")
+            if name:
+                tags[str(name)] = int(tag.get("problemsSolved", 0))
+
+    profile = raw.get("profile") or {}
+    calendar_value = raw.get("userCalendar") or {}
+    if isinstance(calendar_value, str):
+        try:
+            calendar = json.loads(calendar_value)
+        except ValueError:
+            calendar = {}
+    elif isinstance(calendar_value, dict):
+        calendar = calendar_value
+    else:
+        calendar = {}
+
+    return {
+        "username": raw.get("username") or "",
+        "ranking": int(profile.get("ranking") or 0),
+        "totalSolved": counts.get("All", 0),
+        "difficulty": {
+            "easy": counts.get("Easy", 0),
+            "medium": counts.get("Medium", 0),
+            "hard": counts.get("Hard", 0),
+        },
+        "streak": int(calendar.get("streak") or 0),
+        "tagCounts": tags,
+        "lastSynced": datetime.now().astimezone().isoformat(timespec="seconds"),
+    }
+
+
+def validate_username(username: str) -> str:
+    value = username.strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,50}", value):
+        raise HTTPException(status_code=400, detail={"code": "invalid_username"})
+    return value
+
+
+async def refresh_user(username: str) -> dict[str, Any]:
+    """Fetch once; concurrent requests for the same user share the same task."""
+    key = username.lower()
+    existing = _inflight.get(key)
+    if existing is not None:
+        return await existing
+
+    async def run() -> dict[str, Any]:
+        raw = await client.fetch_stats(username)
+        payload = normalize(raw)
+        if not payload["username"]:
+            raise UpstreamUnavailable("LeetCode returned an incomplete profile")
+        cache.put(username, payload)
+        return payload
+
+    task = asyncio.create_task(run())
+    _inflight[key] = task
+    try:
+        return await task
+    finally:
+        _inflight.pop(key, None)
+
+
+@app.get("/api/users/{username}/stats", response_model=StatsResponse)
+async def get_stats(
+    username: str,
+    response: Response,
+    refresh: bool = Query(False),
+):
+    clean_username = validate_username(username)
+    snapshot = cache.get(clean_username)
+
+    # Read-only path: opening the LeetCode page never contacts LeetCode.
+    if not refresh:
+        if snapshot is None:
+            raise HTTPException(status_code=404, detail={"code": "no_snapshot"})
+        response.headers["X-Snapshot"] = "cached"
+        return snapshot
+
+    # Manual refresh path: only this branch makes an upstream request.
+    try:
+        payload = await refresh_user(clean_username)
+    except UserNotFound as exc:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "user_not_found", "message": str(exc)},
+        ) from exc
+    except UpstreamUnavailable as exc:
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "code": "upstream_failed",
+                "message": str(exc),
+                "stale": snapshot,
+            },
+        ) from exc
+
+    response.headers["X-Snapshot"] = "fresh"
+    return payload
+
+
+@app.delete("/api/users/{username}/stats", status_code=204)
+async def clear_snapshot(username: str):
+    clean_username = validate_username(username)
+    if not cache.delete(clean_username):
+        raise HTTPException(status_code=404, detail={"code": "no_snapshot"})
+    return Response(status_code=204)
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
