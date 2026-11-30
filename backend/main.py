@@ -13,6 +13,11 @@ from pydantic import BaseModel, Field
 
 import cache
 from leetcode import LeetCodeClient, UpstreamUnavailable, UserNotFound
+from problem_meta import (
+    ProblemNotFound as ProblemMetaNotFound,
+    UpstreamUnavailable as ProblemMetaUnavailable,
+    fetch_problem_meta,
+)
 
 # One upstream attempt per explicit refresh click. The client still applies a
 # small minimum interval to avoid accidental rapid repeat requests.
@@ -183,6 +188,28 @@ async def clear_snapshot(username: str):
         raise HTTPException(status_code=404, detail={"code": "no_snapshot"})
     return Response(status_code=204)
 
+
+
+@app.get("/api/problems/meta")
+async def get_problem_meta(url: str = Query(..., min_length=1, max_length=500)):
+    """Fetch public metadata for a LeetCode problem URL or slug."""
+    try:
+        return await fetch_problem_meta(url)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "bad_slug", "message": str(exc)},
+        ) from exc
+    except ProblemMetaNotFound as exc:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "problem_not_found", "message": str(exc)},
+        ) from exc
+    except ProblemMetaUnavailable as exc:
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "upstream_failed", "message": str(exc)},
+        ) from exc
 
 @app.get("/health")
 async def health():
