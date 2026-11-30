@@ -166,7 +166,7 @@ function OverviewPage({ data, setPage, onAddProblem, onOpenLog, onDeleteProblem,
     </section>
 
     <section className="stat-grid">
-      <StatCard icon={<Code2 size={18}/>} label="LeetCode today" value={`${todaysProblems.length}/${data.settings.dailyTarget}`} meta={`${Math.max(0, data.settings.dailyTarget - todaysProblems.length)} to go`} accent="purple"/>
+      <StatCard icon={<Code2 size={18}/>} label="DSA today" value={`${todaysProblems.length}/${data.settings.dailyTarget}`} meta={`${Math.max(0, data.settings.dailyTarget - todaysProblems.length)} to go`} accent="purple"/>
       <StatCard icon={<Clock3 size={18}/>} label="Study time today" value={formatDuration(todayMinutes)} meta={`${formatDuration(weekMinutes)} this week`} accent="blue"/>
       <StatCard icon={<BookOpen size={18}/>} label="Topics completed" value={String(completedModules)} meta={`of ${data.modules.length} roadmap modules`} accent="green"/>
       <StatCard icon={<Flame size={18}/>} label="Sessions this week" value={String(weekLogs.length)} meta="Learned · practiced · built" accent="orange"/>
@@ -174,7 +174,7 @@ function OverviewPage({ data, setPage, onAddProblem, onOpenLog, onDeleteProblem,
 
     <section className="main-grid overview-grid">
       <div className="panel daily-panel">
-        <div className="panel-heading"><div><span className="section-kicker">DAILY TARGET</span><h2>LeetCode practice</h2></div><button className="text-button" onClick={() => setPage('leetcode')}>View history <ChevronRight size={15}/></button></div>
+        <div className="panel-heading"><div><span className="section-kicker">DAILY TARGET</span><h2>DSA practice</h2></div><button className="text-button" onClick={() => setPage('leetcode')}>View history <ChevronRight size={15}/></button></div>
         <div className="target-summary"><div className="target-number"><strong>{todaysProblems.length}</strong><span> / {data.settings.dailyTarget} solved</span></div><div className="target-ring" style={{ background: `conic-gradient(#9b8cff ${progress}%, #292b3b ${progress}% 100%)` }}><div><strong>{progress}%</strong><span>today</span></div></div></div>
         <div className="progress-track"><div className="progress-fill purple-fill" style={{ width: `${progress}%` }}/></div>
         <div className="problem-list">
@@ -427,6 +427,8 @@ function ProblemModal({ selectedDate, onClose, onSave }: { selectedDate: string;
         <div className="problem-url-row">
           <input className="text-input" type="text" value={url} onChange={(event) => {
             setUrl(event.target.value);
+            setTitle('');
+            setDifficulty('Medium');
             setLookupMessage('');
             setLookupError(false);
             setSlug('');
