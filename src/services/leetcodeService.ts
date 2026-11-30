@@ -23,7 +23,8 @@ function isProfileStats(value: unknown): value is LeetCodeProfileStats {
     && !!candidate.difficulty
     && typeof candidate.difficulty.easy === 'number'
     && typeof candidate.difficulty.medium === 'number'
-    && typeof candidate.difficulty.hard === 'number';
+    && typeof candidate.difficulty.hard === 'number'
+    && (candidate.totalActiveDays === undefined || typeof candidate.totalActiveDays === 'number');
 }
 
 async function requestStats(username: string, forceRefresh: boolean): Promise<LeetCodeStatsResult> {
