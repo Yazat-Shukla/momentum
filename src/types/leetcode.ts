@@ -9,6 +9,8 @@ export interface LeetCodeProfileStats {
   };
   streak: number;
   totalActiveDays: number;
+  /** Unix timestamp (seconds) -> submission count for that calendar day. */
+  submissionCalendar: Record<string, number>;
   tagCounts: Record<string, number>;
   /** ISO timestamp written when the snapshot was refreshed. */
   lastSynced: string;
