@@ -8,6 +8,7 @@ export interface LeetCodeProfileStats {
     hard: number;
   };
   streak: number;
+  totalActiveDays: number;
   tagCounts: Record<string, number>;
   /** ISO timestamp written when the snapshot was refreshed. */
   lastSynced: string;
