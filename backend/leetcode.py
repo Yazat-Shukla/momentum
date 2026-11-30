@@ -40,7 +40,7 @@ query stats($username: String!) {
       intermediate { tagName problemsSolved }
       fundamental { tagName problemsSolved }
     }
-    userCalendar { streak totalActiveDays }
+    userCalendar { streak totalActiveDays submissionCalendar }
   }
 }
 """
