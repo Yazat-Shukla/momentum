@@ -64,6 +64,7 @@ async function getDatabase(): Promise<Database> {
         language TEXT NOT NULL DEFAULT '',
         question_frontend_id TEXT,
         is_paid_only INTEGER NOT NULL DEFAULT 0,
+        logged_at INTEGER NOT NULL DEFAULT 0,
         UNIQUE(slug, solved_on)
       )`);
 
@@ -77,6 +78,7 @@ async function getDatabase(): Promise<Database> {
         ['language', "TEXT NOT NULL DEFAULT ''"],
         ['question_frontend_id', 'TEXT'],
         ['is_paid_only', 'INTEGER NOT NULL DEFAULT 0'],
+        ['logged_at', 'INTEGER NOT NULL DEFAULT 0'],
       ];
       for (const [name, definition] of migrations) {
         if (!existingColumns.has(name)) {
@@ -135,7 +137,7 @@ export async function loadState(): Promise<AppState> {
       `SELECT id,title,slug,url,difficulty,solved_on AS solvedOn,notes,
         category,topics_json AS topicsJson,language,
         question_frontend_id AS questionFrontendId,is_paid_only AS isPaidOnly
-       FROM leetcode_entries ORDER BY solved_on DESC`,
+       FROM leetcode_entries ORDER BY solved_on DESC, logged_at DESC, rowid DESC`,
     ),
     db.select<LearningModule[]>('SELECT * FROM learning_modules ORDER BY position'),
     db.select<LearningLog[]>('SELECT id,module_id AS moduleId,topic,activity_type AS activityType,minutes,log_date AS logDate,notes FROM learning_logs ORDER BY log_date DESC'),
@@ -177,11 +179,12 @@ export async function addProblem(rawEntry: LeetCodeEntry): Promise<void> {
   try {
     await db.execute(
       `INSERT INTO leetcode_entries
-       (id,title,slug,url,difficulty,solved_on,notes,category,topics_json,language,question_frontend_id,is_paid_only)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+       (id,title,slug,url,difficulty,solved_on,notes,category,topics_json,language,question_frontend_id,is_paid_only,logged_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [
         entry.id, entry.title, entry.slug, entry.url, entry.difficulty, entry.solvedOn, entry.notes,
         entry.category, JSON.stringify(entry.topics), entry.language, entry.questionFrontendId, entry.isPaidOnly ? 1 : 0,
+        Date.now(),
       ],
     );
   } catch (error) {
@@ -240,12 +243,12 @@ export async function importState(state: AppState): Promise<void> {
   await db.execute('DELETE FROM learning_modules');
   await db.execute('DELETE FROM app_settings');
   for (const item of state.modules) await db.execute('INSERT INTO learning_modules (id,title,category,description,status,position) VALUES (?,?,?,?,?,?)', [item.id,item.title,item.category,item.description,item.status,item.position]);
-  for (const item of normalizedProblems) {
+  for (const [index, item] of normalizedProblems.entries()) {
     await db.execute(
       `INSERT INTO leetcode_entries
-       (id,title,slug,url,difficulty,solved_on,notes,category,topics_json,language,question_frontend_id,is_paid_only)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-      [item.id,item.title,item.slug,item.url,item.difficulty,item.solvedOn,item.notes,item.category,JSON.stringify(item.topics),item.language,item.questionFrontendId,item.isPaidOnly ? 1 : 0],
+       (id,title,slug,url,difficulty,solved_on,notes,category,topics_json,language,question_frontend_id,is_paid_only,logged_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [item.id,item.title,item.slug,item.url,item.difficulty,item.solvedOn,item.notes,item.category,JSON.stringify(item.topics),item.language,item.questionFrontendId,item.isPaidOnly ? 1 : 0,Date.now() - index],
     );
   }
   for (const item of state.logs) await db.execute('INSERT INTO learning_logs (id,module_id,topic,activity_type,minutes,log_date,notes) VALUES (?,?,?,?,?,?,?)', [item.id,item.moduleId,item.topic,item.activityType,item.minutes,item.logDate,item.notes]);
