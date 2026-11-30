@@ -205,7 +205,7 @@ export async function addLearningLog(log: LearningLog): Promise<void> {
 }
 
 export async function deleteLearningLog(id: string): Promise<void> {
-  if (!isTauri()) { writeLocal((state) => ({ ...state, logs: state.logs.filter((item) => item.id !== id })); return; }
+  if (!isTauri()) { writeLocal((state) => ({ ...state, logs: state.logs.filter((item) => item.id !== id) })); return; }
   const db = await getDatabase();
   await db.execute('DELETE FROM learning_logs WHERE id = ?', [id]);
 }
