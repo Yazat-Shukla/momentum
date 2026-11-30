@@ -5,30 +5,71 @@
   },
   "submitStatsGlobal": {
     "acSubmissionNum": [
-      {"difficulty": "All", "count": 34, "submissions": 62},
-      {"difficulty": "Easy", "count": 24, "submissions": 31},
-      {"difficulty": "Medium", "count": 8, "submissions": 27},
-      {"difficulty": "Hard", "count": 2, "submissions": 4}
+      {
+        "difficulty": "All",
+        "count": 34,
+        "submissions": 62
+      },
+      {
+        "difficulty": "Easy",
+        "count": 24,
+        "submissions": 31
+      },
+      {
+        "difficulty": "Medium",
+        "count": 8,
+        "submissions": 27
+      },
+      {
+        "difficulty": "Hard",
+        "count": 2,
+        "submissions": 4
+      }
     ]
   },
   "tagProblemCounts": {
     "fundamental": [
-      {"tagName": "Linked List", "problemsSolved": 12},
-      {"tagName": "Array", "problemsSolved": 10},
-      {"tagName": "Two Pointers", "problemsSolved": 6}
+      {
+        "tagName": "Linked List",
+        "problemsSolved": 12
+      },
+      {
+        "tagName": "Array",
+        "problemsSolved": 10
+      },
+      {
+        "tagName": "Two Pointers",
+        "problemsSolved": 6
+      }
     ],
     "intermediate": [
-      {"tagName": "Math", "problemsSolved": 7},
-      {"tagName": "Hash Table", "problemsSolved": 5},
-      {"tagName": "Recursion", "problemsSolved": 5}
+      {
+        "tagName": "Math",
+        "problemsSolved": 7
+      },
+      {
+        "tagName": "Hash Table",
+        "problemsSolved": 5
+      },
+      {
+        "tagName": "Recursion",
+        "problemsSolved": 5
+      }
     ],
     "advanced": [
-      {"tagName": "Divide and Conquer", "problemsSolved": 2},
-      {"tagName": "Dynamic Programming", "problemsSolved": 1}
+      {
+        "tagName": "Divide and Conquer",
+        "problemsSolved": 2
+      },
+      {
+        "tagName": "Dynamic Programming",
+        "problemsSolved": 1
+      }
     ]
   },
   "userCalendar": {
     "streak": 7,
-    "totalActiveDays": 30
+    "totalActiveDays": 30,
+    "submissionCalendar": {}
   }
 }
