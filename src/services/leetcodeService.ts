@@ -64,8 +64,9 @@ async function requestStats(username: string, forceRefresh: boolean): Promise<Le
       throw new LeetCodeApiError('The stats API returned an unexpected response.');
     }
 
+    const sourceStats = body as unknown as LeetCodeProfileStats;
     const compatibleStats: LeetCodeProfileStats = {
-      ...body,
+      ...sourceStats,
       totalActiveDays: typeof body.totalActiveDays === 'number' ? body.totalActiveDays : 0,
       submissionCalendar: body.submissionCalendar
         && typeof body.submissionCalendar === 'object'
