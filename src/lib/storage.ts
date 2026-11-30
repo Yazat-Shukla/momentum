@@ -137,7 +137,7 @@ export async function loadState(): Promise<AppState> {
       `SELECT id,title,slug,url,difficulty,solved_on AS solvedOn,notes,
         category,topics_json AS topicsJson,language,
         question_frontend_id AS questionFrontendId,is_paid_only AS isPaidOnly
-       FROM leetcode_entries ORDER BY solved_on DESC, logged_at DESC, rowid DESC`,
+       FROM leetcode_entries ORDER BY logged_at DESC, solved_on DESC, rowid DESC`,
     ),
     db.select<LearningModule[]>('SELECT * FROM learning_modules ORDER BY position'),
     db.select<LearningLog[]>('SELECT id,module_id AS moduleId,topic,activity_type AS activityType,minutes,log_date AS logDate,notes FROM learning_logs ORDER BY log_date DESC'),
