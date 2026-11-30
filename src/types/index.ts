@@ -1,6 +1,21 @@
 export type Difficulty = 'Easy' | 'Medium' | 'Hard';
 export type ModuleStatus = 'not_started' | 'in_progress' | 'completed';
 export type ActivityType = 'Learned' | 'Practiced' | 'Built' | 'Reviewed';
+export type ProblemCategory = 'DSA' | 'Database / SQL' | 'Shell' | 'Other';
+
+export interface LeetCodeTopic {
+  name: string;
+  slug: string;
+}
+
+export interface LeetCodeProblemMetadata {
+  questionFrontendId: string;
+  title: string;
+  titleSlug: string;
+  difficulty: Difficulty;
+  topicTags: LeetCodeTopic[];
+  isPaidOnly: boolean;
+}
 
 export interface LeetCodeEntry {
   id: string;
@@ -10,6 +25,11 @@ export interface LeetCodeEntry {
   difficulty: Difficulty;
   solvedOn: string;
   notes: string;
+  category: ProblemCategory;
+  topics: string[];
+  language: string;
+  questionFrontendId: string | null;
+  isPaidOnly: boolean;
 }
 
 export interface LearningModule {
