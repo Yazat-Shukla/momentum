@@ -425,7 +425,7 @@ function ProblemModal({ selectedDate, onClose, onSave }: { selectedDate: string;
       <label>Problem URL
         <span className="optional-label">Paste URL or slug, then find the details</span>
         <div className="problem-url-row">
-          <input className="text-input" type="text" value={url} onChange={(event) => {
+          <input autoFocus className="text-input" type="text" value={url} onChange={(event) => {
             setUrl(event.target.value);
             setTitle('');
             setDifficulty('Medium');
@@ -444,7 +444,7 @@ function ProblemModal({ selectedDate, onClose, onSave }: { selectedDate: string;
         </div>
       </label>
       {lookupMessage && <div className={`problem-lookup-message ${lookupError ? 'error' : 'success'}`}>{lookupMessage}</div>}
-      <label>Problem title<input autoFocus required className="text-input" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Two Sum"/></label>
+      <label>Problem title<input required className="text-input" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Two Sum"/></label>
       <div className="form-two-col">
         <label>Difficulty<select className="text-input" value={difficulty} onChange={(event) => setDifficulty(event.target.value as Difficulty)}><option>Easy</option><option>Medium</option><option>Hard</option></select></label>
         <label>Category<select className="text-input" value={category} onChange={(event) => setCategory(event.target.value as ProblemCategory)}><option>DSA</option><option>Database / SQL</option><option>Shell</option><option>Other</option></select></label>
