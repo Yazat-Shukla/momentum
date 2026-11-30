@@ -322,3 +322,9 @@ a { color: inherit; text-decoration: none; }
 select.text-input {
   color-scheme: dark;
 }
+
+
+@media (max-width: 760px) {
+  .lc-remote-lower { grid-template-columns: 1fr; gap: 18px; }
+  .lc-month-bars { gap: 4px; height: 78px; }
+}
