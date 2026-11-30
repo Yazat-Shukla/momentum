@@ -27,6 +27,43 @@ function formatTimestamp(value: string): string {
   }).format(date);
 }
 
+type MonthActivityDay = { key: string; day: number; count: number };
+
+function activityForCurrentMonth(calendar: Record<string, number>, now = new Date()): MonthActivityDay[] {
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const counts = new Map<string, number>();
+
+  for (const [timestamp, count] of Object.entries(calendar)) {
+    const parsedTimestamp = Number(timestamp);
+    if (!Number.isFinite(parsedTimestamp)) continue;
+    const date = new Date(parsedTimestamp * 1000);
+    if (date.getFullYear() !== year || date.getMonth() !== month) continue;
+    const key = `${year}-${month + 1}-${date.getDate()}`;
+    counts.set(key, (counts.get(key) ?? 0) + count);
+  }
+
+  return Array.from({ length: now.getDate() }, (_, index) => {
+    const day = index + 1;
+    const key = `${year}-${month + 1}-${day}`;
+    return { key, day, count: counts.get(key) ?? 0 };
+  });
+}
+
+function submissionsDuringLastYear(calendar: Record<string, number>, now = new Date()): number {
+  const cutoff = now.getTime() - 365 * 24 * 60 * 60 * 1000;
+  return Object.entries(calendar).reduce((total, [timestamp, count]) => {
+    const milliseconds = Number(timestamp) * 1000;
+    return Number.isFinite(milliseconds) && milliseconds >= cutoff && milliseconds <= now.getTime()
+      ? total + count
+      : total;
+  }, 0);
+}
+
+function monthLabel(date = new Date()): string {
+  return new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric' }).format(date);
+}
+
 export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string }) {
   const username = usernameFromProfileUrl(profileUrl);
   const [state, setState] = useState<PanelState>({ loading: false, error: '', result: null });
@@ -82,6 +119,10 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
 
   const stats: LeetCodeProfileStats | null = state.result?.stats ?? null;
   const tags = stats ? Object.entries(stats.tagCounts).sort((a, b) => b[1] - a[1]).slice(0, 6) : [];
+  const monthActivity = stats ? activityForCurrentMonth(stats.submissionCalendar ?? {}) : [];
+  const currentMonthSubmissions = monthActivity.reduce((total, day) => total + day.count, 0);
+  const pastYearSubmissions = stats ? submissionsDuringLastYear(stats.submissionCalendar ?? {}) : 0;
+  const maxDailySubmissions = Math.max(1, ...monthActivity.map((day) => day.count));
 
   return (
     <section className="panel lc-remote-panel">
@@ -113,14 +154,36 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
           <div className="lc-remote-stat-grid">
             <div className="lc-remote-stat primary"><span>Total solved</span><strong>{number(stats.totalSolved)}</strong><small>@{stats.username}</small></div>
             <div className="lc-remote-stat"><Trophy size={15}/><span>Global ranking</span><strong>{stats.ranking ? `#${number(stats.ranking)}` : '—'}</strong></div>
-            <div className="lc-remote-stat"><Flame size={15}/><span>Current streak</span><strong>{number(stats.streak)} days</strong></div>
+            <div className="lc-remote-stat"><Flame size={15}/><span>All-time max streak</span><strong>{number(stats.streak)} days</strong></div>
+          <div className="lc-remote-stat"><Activity size={15}/><span>Total active days</span><strong>{number(stats.totalActiveDays ?? 0)}</strong></div>
           </div>
           <div className="lc-remote-lower">
-            <div className="lc-difficulty-breakdown">
-              <span className="section-kicker">DIFFICULTY BREAKDOWN</span>
-              <div className="lc-difficulty-row"><span>Easy</span><strong>{number(stats.difficulty.easy)}</strong><i><b className="easy" style={{ width: `${stats.totalSolved ? stats.difficulty.easy / stats.totalSolved * 100 : 0}%` }}/></i></div>
-              <div className="lc-difficulty-row"><span>Medium</span><strong>{number(stats.difficulty.medium)}</strong><i><b className="medium" style={{ width: `${stats.totalSolved ? stats.difficulty.medium / stats.totalSolved * 100 : 0}%` }}/></i></div>
-              <div className="lc-difficulty-row"><span>Hard</span><strong>{number(stats.difficulty.hard)}</strong><i><b className="hard" style={{ width: `${stats.totalSolved ? stats.difficulty.hard / stats.totalSolved * 100 : 0}%` }}/></i></div>
+            <div className="lc-profile-left-column">
+              <div className="lc-difficulty-breakdown">
+                <span className="section-kicker">DIFFICULTY BREAKDOWN</span>
+                <div className="lc-difficulty-row"><span>Easy</span><strong>{number(stats.difficulty.easy)}</strong><i><b className="easy" style={{ width: `${stats.totalSolved ? stats.difficulty.easy / stats.totalSolved * 100 : 0}%` }}/></i></div>
+                <div className="lc-difficulty-row"><span>Medium</span><strong>{number(stats.difficulty.medium)}</strong><i><b className="medium" style={{ width: `${stats.totalSolved ? stats.difficulty.medium / stats.totalSolved * 100 : 0}%` }}/></i></div>
+                <div className="lc-difficulty-row"><span>Hard</span><strong>{number(stats.difficulty.hard)}</strong><i><b className="hard" style={{ width: `${stats.totalSolved ? stats.difficulty.hard / stats.totalSolved * 100 : 0}%` }}/></i></div>
+              </div>
+              <div className="lc-monthly-activity">
+                <div className="lc-monthly-heading">
+                  <span className="section-kicker">{monthLabel().toUpperCase()} ACTIVITY</span>
+                  <strong>{number(currentMonthSubmissions)} submissions</strong>
+                </div>
+                {monthActivity.length ? (
+                  <div className="lc-month-bars" role="img" aria-label={`Daily LeetCode submissions during ${monthLabel()}`}>
+                    {monthActivity.map((day) => (
+                      <div className="lc-month-day" key={day.key} title={`${day.day} ${monthLabel()}: ${day.count} submissions`}>
+                        <div className="lc-month-bar-track">
+                          <div className="lc-month-bar" style={{ height: `${day.count ? Math.max(5, day.count / maxDailySubmissions * 100) : 2}%` }}/>
+                        </div>
+                        <span>{day.day === 1 || day.day % 5 === 0 || day.day === monthActivity.length ? day.day : ''}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : <span className="lc-empty-tags">No daily activity data was returned.</span>}
+                <p className="lc-monthly-caption">{number(pastYearSubmissions)} submissions in the past year · daily counts for the current month</p>
+              </div>
             </div>
             <div className="lc-topics-breakdown">
               <span className="section-kicker">TOP SOLVED TOPICS</span>
