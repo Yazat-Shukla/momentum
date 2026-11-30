@@ -119,9 +119,11 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
 
   const stats: LeetCodeProfileStats | null = state.result?.stats ?? null;
   const tags = stats ? Object.entries(stats.tagCounts).sort((a, b) => b[1] - a[1]).slice(0, 6) : [];
-  const monthActivity = stats ? activityForCurrentMonth(stats.submissionCalendar ?? {}) : [];
+  const calendar = stats?.submissionCalendar ?? {};
+  const calendarAvailable = Object.keys(calendar).length > 0;
+  const monthActivity = stats && calendarAvailable ? activityForCurrentMonth(calendar) : [];
   const currentMonthSubmissions = monthActivity.reduce((total, day) => total + day.count, 0);
-  const pastYearSubmissions = stats ? submissionsDuringLastYear(stats.submissionCalendar ?? {}) : 0;
+  const pastYearSubmissions = calendarAvailable ? submissionsDuringLastYear(calendar) : 0;
   const maxDailySubmissions = Math.max(1, ...monthActivity.map((day) => day.count));
 
   return (
@@ -168,7 +170,7 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
               <div className="lc-monthly-activity">
                 <div className="lc-monthly-heading">
                   <span className="section-kicker">{monthLabel().toUpperCase()} ACTIVITY</span>
-                  <strong>{number(currentMonthSubmissions)} submissions</strong>
+                  <strong>{calendarAvailable ? `${number(currentMonthSubmissions)} submissions` : 'Not synced'}</strong>
                 </div>
                 {monthActivity.length ? (
                   <div className="lc-month-bars" role="img" aria-label={`Daily LeetCode submissions during ${monthLabel()}`}>
@@ -181,8 +183,8 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
                       </div>
                     ))}
                   </div>
-                ) : <span className="lc-empty-tags">No daily activity data was returned.</span>}
-                <p className="lc-monthly-caption">{number(pastYearSubmissions)} submissions in the past year · daily counts for the current month</p>
+                ) : <span className="lc-empty-tags">Calendar data is not in this saved snapshot. Select Refresh now to fetch it.</span>}
+                {calendarAvailable && <p className="lc-monthly-caption">{number(pastYearSubmissions)} submissions in the past year · daily counts for the current month</p>}
               </div>
             </div>
             <div className="lc-topics-breakdown">
