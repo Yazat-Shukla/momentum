@@ -62,8 +62,9 @@ class StatsResponse(BaseModel):
     ranking: int = 0
     totalSolved: int = 0
     difficulty: Difficulty = Field(default_factory=Difficulty)
-    streak: int = 0  # LeetCode's profile-calendar streak value; shown as max streak in the UI.
+    streak: int = 0  # LeetCode's all-time maximum streak.
     totalActiveDays: int = 0
+    submissionCalendar: dict[str, int] = Field(default_factory=dict)
     tagCounts: dict[str, int] = Field(default_factory=dict)
     # Exact local timestamp saved at refresh time, not recalculated on reads.
     lastSynced: str
@@ -99,6 +100,23 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any]:
     else:
         calendar = {}
 
+    submission_calendar_value = calendar.get("submissionCalendar") or {}
+    if isinstance(submission_calendar_value, str):
+        try:
+            submission_calendar = json.loads(submission_calendar_value)
+        except ValueError:
+            submission_calendar = {}
+    elif isinstance(submission_calendar_value, dict):
+        submission_calendar = submission_calendar_value
+    else:
+        submission_calendar = {}
+
+    normalized_calendar = {
+        str(timestamp): int(count)
+        for timestamp, count in submission_calendar.items()
+        if str(timestamp).isdigit()
+    }
+
     return {
         "username": raw.get("username") or "",
         "ranking": int(profile.get("ranking") or 0),
@@ -110,6 +128,7 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any]:
         },
         "streak": int(calendar.get("streak") or 0),
         "totalActiveDays": int(calendar.get("totalActiveDays") or 0),
+        "submissionCalendar": normalized_calendar,
         "tagCounts": tags,
         "lastSynced": datetime.now().astimezone().isoformat(timespec="seconds"),
     }
