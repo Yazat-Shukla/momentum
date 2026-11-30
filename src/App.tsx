@@ -5,14 +5,28 @@ import {
   GraduationCap, LayoutDashboard, Link2, Plus, RefreshCw, Search, Settings,
   Target, Trash2, X, Clock3, NotebookPen, Sparkles,
 } from 'lucide-react';
-import type { ActivityType, AppState, Difficulty, LearningModule, ModuleStatus } from './types';
+import type { ActivityType, AppState, Difficulty, LearningModule, ModuleStatus, ProblemCategory } from './types';
 import { addLearningLog, addProblem, deleteLearningLog, deleteProblem, exportState, importState, loadState, saveSettings, updateModuleStatus } from './lib/storage';
 import { formatDuration, makeId, slugFromTitle } from './lib/helpers';
 import { localDateKey, prettyDate, shortDate } from './lib/date';
 import './styles.css';
 import LeetCodeStatsPanel from './components/leetcode/LeetCodeStatsPanel';
+import { fetchProblemMetadata, suggestProblemCategory } from './services/problemMetaService';
 
 type Page = 'overview' | 'leetcode' | 'roadmap' | 'timeline' | 'settings';
+
+type ProblemFormValues = {
+  title: string;
+  url: string;
+  slug: string;
+  difficulty: Difficulty;
+  notes: string;
+  category: ProblemCategory;
+  topics: string[];
+  language: string;
+  questionFrontendId: string | null;
+  isPaidOnly: boolean;
+};
 
 const navItems: { id: Page; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -58,12 +72,14 @@ function App() {
     }
   };
 
-  const onAddProblem = async (form: { title: string; url: string; difficulty: Difficulty; notes: string }) => {
-    const slug = slugFromTitle(form.title);
+  const onAddProblem = async (form: ProblemFormValues) => {
+    const slug = form.slug || slugFromTitle(form.title);
     const url = form.url.trim() || `https://leetcode.com/problems/${slug}/`;
     await runMutation(() => addProblem({
       id: makeId(), title: form.title.trim(), slug, url,
       difficulty: form.difficulty, solvedOn: selectedDate, notes: form.notes.trim(),
+      category: form.category, topics: form.topics, language: form.language,
+      questionFrontendId: form.questionFrontendId, isPaidOnly: form.isPaidOnly,
     }), 'LeetCode problem logged.');
     setProblemModal(false);
   };
@@ -132,7 +148,7 @@ function OverviewPage({ data, setPage, onAddProblem, onOpenLog, onDeleteProblem,
   onAddProblem: () => void; onOpenLog: () => void; onDeleteProblem: (id: string) => void; onDeleteLog: (id: string) => void;
 }) {
   const today = localDateKey();
-  const todaysProblems = data.problems.filter((item) => item.solvedOn === today);
+  const todaysProblems = data.problems.filter((item) => item.solvedOn === today && item.category === 'DSA');
   const todaysLogs = data.logs.filter((item) => item.logDate === today);
   const todayMinutes = todaysLogs.reduce((sum, item) => sum + item.minutes, 0);
   const weekStart = new Date(); weekStart.setDate(weekStart.getDate() - 6);
@@ -203,39 +219,60 @@ function OverviewPage({ data, setPage, onAddProblem, onOpenLog, onDeleteProblem,
 function LeetCodePage({ data, selectedDate, setSelectedDate, onAdd, onDelete }: {
   data: AppState; selectedDate: string; setSelectedDate: (date: string) => void; onAdd: () => void; onDelete: (id: string) => void;
 }) {
-  const entries = data.problems.filter((item) => item.solvedOn === selectedDate);
+  const allDateEntries = data.problems.filter((item) => item.solvedOn === selectedDate);
+  const entries = allDateEntries.filter((item) => item.category === 'DSA');
   const total = data.problems.length;
   const daysActive = new Set(data.problems.map((item) => item.solvedOn)).size;
+  const categoryCounts = {
+    'DSA': data.problems.filter((item) => item.category === 'DSA').length,
+    'Database / SQL': data.problems.filter((item) => item.category === 'Database / SQL').length,
+    'Shell': data.problems.filter((item) => item.category === 'Shell').length,
+    'Other': data.problems.filter((item) => item.category === 'Other').length,
+  };
   const [query, setQuery] = useState('');
-  const allFiltered = data.problems.filter((item) => item.title.toLowerCase().includes(query.toLowerCase()) || item.difficulty.toLowerCase().includes(query.toLowerCase()));
+  const search = query.toLowerCase();
+  const allFiltered = data.problems.filter((item) =>
+    [item.title, item.difficulty, item.category, item.language, ...item.topics]
+      .some((value) => value.toLowerCase().includes(search))
+  );
   const dailyPercent = Math.min(100, Math.round(entries.length / data.settings.dailyTarget * 100));
 
   return <>
-    <PageTitle kicker="PROBLEM SOLVING" title="LeetCode tracker" subtitle="Three unique accepted problems a day. Record the solve; let the history build." action={<button className="primary-button" onClick={onAdd}><Plus size={16}/> Log a solved problem</button>}/>
+    <PageTitle kicker="PROBLEM SOLVING" title="LeetCode tracker" subtitle="Track DSA toward your daily target while keeping SQL, Shell and other practice separate." action={<button className="primary-button" onClick={onAdd}><Plus size={16}/> Log a solved problem</button>}/>
     <div className="stat-grid compact-stats">
-      <StatCard icon={<Target size={17}/>} label="Daily target" value={String(data.settings.dailyTarget)} meta="Unique accepted problems" accent="purple"/>
-      <StatCard icon={<CheckCircle2 size={17}/>} label="Logged solves" value={String(total)} meta="Since tracking began" accent="green"/>
-      <StatCard icon={<CalendarDays size={17}/>} label="Active days" value={String(daysActive)} meta="Days with a logged solve" accent="blue"/>
+      <StatCard icon={<Target size={17}/>} label="Daily DSA target" value={String(data.settings.dailyTarget)} meta="DSA problems only" accent="purple"/>
+      <StatCard icon={<CheckCircle2 size={17}/>} label="All logged problems" value={String(total)} meta="Across every category" accent="green"/>
+      <StatCard icon={<CalendarDays size={17}/>} label="Active days" value={String(daysActive)} meta="Days with a logged problem" accent="blue"/>
+    </div>
+    <div className="problem-category-summary">
+      {Object.entries(categoryCounts).map(([category, count]) => (
+        <div className="problem-category-count" key={category}>
+          <span>{category}</span><strong>{count}</strong>
+        </div>
+      ))}
     </div>
     <LeetCodeStatsPanel profileUrl={data.settings.leetcodeProfile}/>
     <section className="panel leetcode-today-panel">
-      <div className="panel-heading responsive-heading"><div><span className="section-kicker">DATE-WISE GOAL</span><h2>Daily solve log</h2></div><input className="date-input" type="date" value={selectedDate} min={data.settings.trackingStart} max={localDateKey()} onChange={(event) => setSelectedDate(event.target.value)}/></div>
-      <div className="date-progress-head"><div><strong>{entries.length} of {data.settings.dailyTarget}</strong><span> questions completed on {prettyDate(selectedDate)}</span></div><strong className="progress-percent">{dailyPercent}%</strong></div>
+      <div className="panel-heading responsive-heading"><div><span className="section-kicker">DSA DAILY GOAL</span><h2>Daily DSA solve log</h2></div><input className="date-input" type="date" value={selectedDate} min={data.settings.trackingStart} max={localDateKey()} onChange={(event) => setSelectedDate(event.target.value)}/></div>
+      <div className="date-progress-head"><div><strong>{entries.length} of {data.settings.dailyTarget}</strong><span> DSA questions completed on {prettyDate(selectedDate)}</span></div><strong className="progress-percent">{dailyPercent}%</strong></div>
       <div className="progress-track tall"><div className="progress-fill purple-fill" style={{ width: `${dailyPercent}%` }}/></div>
       <div className="solve-slots">
         {Array.from({ length: data.settings.dailyTarget }).map((_, index) => {
           const entry = entries[index];
-          return <div className={`solve-slot ${entry ? 'filled' : ''}`} key={index}><div className="solve-slot-number">{entry ? <Check size={15}/> : String(index + 1).padStart(2, '0')}</div><div className="solve-slot-copy"><strong>{entry?.title ?? `Question ${index + 1}`}</strong><span>{entry ? `${entry.difficulty} · Accepted` : 'Awaiting a solved problem'}</span></div>{entry && <a className="external-mini" href={entry.url} target="_blank" rel="noreferrer"><ExternalLink size={15}/></a>}</div>;
+          return <div className={`solve-slot ${entry ? 'filled' : ''}`} key={index}><div className="solve-slot-number">{entry ? <Check size={15}/> : String(index + 1).padStart(2, '0')}</div><div className="solve-slot-copy"><strong>{entry?.title ?? `Question ${index + 1}`}</strong><span>{entry ? `${entry.difficulty} · Accepted · DSA` : 'Awaiting a DSA problem'}</span></div>{entry && <a className="external-mini" href={entry.url} target="_blank" rel="noreferrer"><ExternalLink size={15}/></a>}</div>;
         })}
-        {entries.slice(data.settings.dailyTarget).map((entry) => <div className="solve-slot filled" key={entry.id}><div className="solve-slot-number"><Check size={15}/></div><div className="solve-slot-copy"><strong>{entry.title}</strong><span>{entry.difficulty} · Extra solve</span></div><a className="external-mini" href={entry.url} target="_blank" rel="noreferrer"><ExternalLink size={15}/></a></div>)}
+        {entries.slice(data.settings.dailyTarget).map((entry) => <div className="solve-slot filled" key={entry.id}><div className="solve-slot-number"><Check size={15}/></div><div className="solve-slot-copy"><strong>{entry.title}</strong><span>{entry.difficulty} · Extra DSA solve</span></div><a className="external-mini" href={entry.url} target="_blank" rel="noreferrer"><ExternalLink size={15}/></a></div>)}
       </div>
-      <div className="note-strip"><Activity size={16}/><span>Only one entry per problem per date is counted. Re-submissions do not inflate your daily total.</span></div>
+      <div className="note-strip"><Activity size={16}/><span>Only DSA problems count toward this target. Database / SQL and Shell entries remain saved in your full history but do not increase DSA progress.</span></div>
+      {allDateEntries.some((item) => item.category !== 'DSA') && (
+        <p className="non-dsa-date-note">Also logged on this date: {allDateEntries.filter((item) => item.category !== 'DSA').map((item) => `${item.title} (${item.category})`).join(', ')}. These are excluded from the DSA target.</p>
+      )}
     </section>
     <section className="panel all-problems-panel">
-      <div className="panel-heading"><div><span className="section-kicker">YOUR RECORD</span><h2>All logged problems</h2></div><div className="search-box"><Search size={15}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search problems"/></div></div>
+      <div className="panel-heading"><div><span className="section-kicker">YOUR RECORD</span><h2>All logged problems</h2></div><div className="search-box"><Search size={15}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search title, topic, category…"/></div></div>
       <ProblemTable entries={allFiltered} onDelete={onDelete}/>
     </section>
-    <div className="integration-note"><div className="integration-icon"><Link2 size={17}/></div><div><strong>Saved LeetCode profile link</strong><span>Your public profile link is saved. This version logs solves locally; it does not scrape LeetCode or use private, undocumented endpoints. Use the profile link to verify your accepted submissions.</span></div><a href={data.settings.leetcodeProfile} target="_blank" rel="noreferrer">Open profile <ExternalLink size={13}/></a></div>
+    <div className="integration-note"><div className="integration-icon"><Link2 size={17}/></div><div><strong>Problem details lookup</strong><span>Find Details uses one public LeetCode GraphQL request when you click it. LeetCode may block or change this undocumented endpoint; failures do not save partial metadata.</span></div><a href={data.settings.leetcodeProfile} target="_blank" rel="noreferrer">Open profile <ExternalLink size={13}/></a></div>
   </>;
 }
 
@@ -261,18 +298,23 @@ function TimelinePage({ data, selectedDate, setSelectedDate, onAddProblem, onAdd
   data: AppState; selectedDate: string; setSelectedDate: (date: string) => void; onAddProblem: () => void; onAddLog: () => void; onDeleteProblem: (id: string) => void; onDeleteLog: (id: string) => void;
 }) {
   const problems = data.problems.filter((item) => item.solvedOn === selectedDate);
+  const dsaProblems = problems.filter((item) => item.category === 'DSA');
   const logs = data.logs.filter((item) => item.logDate === selectedDate);
   const minutes = logs.reduce((sum, item) => sum + item.minutes, 0);
   const date = new Date(`${selectedDate}T12:00:00`);
   const moveDate = (amount: number) => { date.setDate(date.getDate() + amount); const next = localDateKey(date); if (next >= data.settings.trackingStart && next <= localDateKey()) setSelectedDate(next); };
   const records = [
-    ...problems.map((item) => ({ id: item.id, time: 'LeetCode', title: item.title, subtitle: `${item.difficulty} · Accepted problem`, kind: 'problem' as const })),
+    ...problems.map((item) => ({
+      id: item.id, time: 'LeetCode', title: item.title,
+      subtitle: [item.category, item.difficulty, item.topics.join(', '), item.language].filter(Boolean).join(' · '),
+      kind: 'problem' as const,
+    })),
     ...logs.map((item) => ({ id: item.id, time: item.activityType, title: item.topic, subtitle: `${moduleTitle(data.modules, item.moduleId)} · ${formatDuration(item.minutes)}`, kind: 'log' as const })),
   ];
   return <>
     <PageTitle kicker="YOUR HISTORY" title="Learning timeline" subtitle="Pick a date to revisit the problems you solved and the topics you worked on."/>
     <section className="timeline-date-panel panel"><button className="date-step" onClick={() => moveDate(-1)} aria-label="Previous day"><ArrowUpRight className="rotate-left" size={17}/></button><div className="timeline-date-center"><input className="date-input large-date" type="date" value={selectedDate} min={data.settings.trackingStart} max={localDateKey()} onChange={(event) => setSelectedDate(event.target.value)}/><strong>{prettyDate(selectedDate)}</strong></div><button className="date-step" onClick={() => moveDate(1)} aria-label="Next day"><ArrowUpRight className="rotate-right" size={17}/></button></section>
-    <div className="stat-grid timeline-stats"><StatCard icon={<Code2 size={17}/>} label="Problems solved" value={String(problems.length)} meta={`${data.settings.dailyTarget} per-day target`} accent="purple"/><StatCard icon={<Clock3 size={17}/>} label="Learning time" value={formatDuration(minutes)} meta={`${logs.length} logged sessions`} accent="blue"/><StatCard icon={<NotebookPen size={17}/>} label="Learning entries" value={String(records.length)} meta="Across both tracks" accent="green"/></div>
+    <div className="stat-grid timeline-stats"><StatCard icon={<Code2 size={17}/>} label="DSA problems solved" value={String(dsaProblems.length)} meta={`${problems.length - dsaProblems.length} non-DSA problems also logged`} accent="purple"/><StatCard icon={<Clock3 size={17}/>} label="Learning time" value={formatDuration(minutes)} meta={`${logs.length} logged sessions`} accent="blue"/><StatCard icon={<NotebookPen size={17}/>} label="Learning entries" value={String(records.length)} meta="Across all tracks" accent="green"/></div>
     <section className="panel timeline-panel"><div className="panel-heading"><div><span className="section-kicker">DAILY RECORD</span><h2>What happened</h2></div><div className="inline-actions"><button className="secondary-button small-button" onClick={onAddProblem}><Plus size={14}/> Problem</button><button className="secondary-button small-button" onClick={onAddLog}><Plus size={14}/> Learning log</button></div></div>
       {records.length ? <div className="timeline-entries">{records.map((record) => <div className="timeline-entry" key={`${record.kind}-${record.id}`}><div className={`timeline-dot ${record.kind}`}/><div className="timeline-entry-copy"><span>{record.time}</span><strong>{record.title}</strong><small>{record.subtitle}</small></div><button className="subtle-icon danger-hover" aria-label="Delete record" onClick={() => record.kind === 'problem' ? onDeleteProblem(record.id) : onDeleteLog(record.id)}><Trash2 size={14}/></button></div>)}</div> : <div className="empty-state"><CalendarDays size={27}/><strong>No activity recorded for this date</strong><span>When you solve a problem or log a learning session, it will appear here.</span></div>}
     </section>
@@ -319,7 +361,7 @@ function PageTitle({ kicker, title, subtitle, action }: { kicker: string; title:
 
 function ProblemTable({ entries, onDelete }: { entries: AppState['problems']; onDelete: (id: string) => void }) {
   if (!entries.length) return <div className="empty-state compact-empty"><Code2 size={24}/><strong>No problems match this view</strong><span>Log a question after you get an Accepted verdict.</span></div>;
-  return <div className="table-wrap"><table className="data-table"><thead><tr><th>PROBLEM</th><th>DIFFICULTY</th><th>SOLVED ON</th><th>LINK</th><th/></tr></thead><tbody>{entries.map((entry) => <tr key={entry.id}><td><strong>{entry.title}</strong></td><td><span className={`difficulty ${entry.difficulty.toLowerCase()}`}>{entry.difficulty}</span></td><td>{prettyDate(entry.solvedOn)}</td><td><a className="table-link" href={entry.url} target="_blank" rel="noreferrer">Open <ExternalLink size={12}/></a></td><td><button className="subtle-icon danger-hover" onClick={() => onDelete(entry.id)} aria-label={`Delete ${entry.title}`}><Trash2 size={14}/></button></td></tr>)}</tbody></table></div>;
+  return <div className="table-wrap"><table className="data-table"><thead><tr><th>PROBLEM</th><th>CATEGORY</th><th>TOPICS</th><th>LANGUAGE</th><th>DIFFICULTY</th><th>SOLVED ON</th><th>LINK</th><th/></tr></thead><tbody>{entries.map((entry) => <tr key={entry.id}><td><strong>{entry.questionFrontendId ? `#${entry.questionFrontendId} · ` : ''}{entry.title}{entry.isPaidOnly ? ' · Premium' : ''}</strong></td><td><span className={`problem-category-pill ${entry.category === 'DSA' ? 'dsa' : 'non-dsa'}`}>{entry.category}</span></td><td>{entry.topics.length ? entry.topics.join(', ') : '—'}</td><td>{entry.language || '—'}</td><td><span className={`difficulty ${entry.difficulty.toLowerCase()}`}>{entry.difficulty}</span></td><td>{prettyDate(entry.solvedOn)}</td><td><a className="table-link" href={entry.url} target="_blank" rel="noreferrer">Open <ExternalLink size={12}/></a></td><td><button className="subtle-icon danger-hover" onClick={() => onDelete(entry.id)} aria-label={`Delete ${entry.title}`}><Trash2 size={14}/></button></td></tr>)}</tbody></table></div>;
 }
 
 function RoadmapCard({ module, index, onStatusChange, onLog }: { module: LearningModule; index: number; onStatusChange: (id: string, status: ModuleStatus) => void; onLog: (id: string) => void }) {
@@ -327,10 +369,93 @@ function RoadmapCard({ module, index, onStatusChange, onLog }: { module: Learnin
   return <article className={`roadmap-card ${module.status === 'in_progress' ? 'roadmap-current' : ''}`}><div className={`roadmap-index ${module.status}`}>{module.status === 'completed' ? <Check size={15}/> : String(index + 1).padStart(2, '0')}</div><div className="roadmap-card-content"><div className="roadmap-card-top"><div><span className="roadmap-category">{module.category}</span><h3>{module.title}</h3></div><span className={`status-pill ${module.status}`}>{statusLabel}</span></div><p>{module.description}</p><div className="roadmap-card-actions"><button className="text-button" onClick={() => onLog(module.id)}><Plus size={14}/> Log topic</button><label className="status-select-wrap"><span>Update status</span><select value={module.status} onChange={(event) => onStatusChange(module.id, event.target.value as ModuleStatus)}><option value="not_started">Not started</option><option value="in_progress">In progress</option><option value="completed">Completed</option></select><ChevronDown size={13}/></label></div></div></article>;
 }
 
-function ProblemModal({ selectedDate, onClose, onSave }: { selectedDate: string; onClose: () => void; onSave: (form: { title: string; url: string; difficulty: Difficulty; notes: string }) => void }) {
-  const [title, setTitle] = useState(''); const [url, setUrl] = useState(''); const [difficulty, setDifficulty] = useState<Difficulty>('Medium'); const [notes, setNotes] = useState('');
-  const submit = (event: FormEvent) => { event.preventDefault(); if (title.trim()) onSave({ title, url, difficulty, notes }); };
-  return <Modal title="Log a solved problem" subtitle={`Record an Accepted question for ${prettyDate(selectedDate)}.`} onClose={onClose}><form onSubmit={submit} className="modal-form"><label>Problem title<input autoFocus required className="text-input" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Two Sum"/></label><label>Problem URL <span className="optional-label">optional</span><input className="text-input" type="url" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://leetcode.com/problems/two-sum/"/></label><label>Difficulty<select className="text-input" value={difficulty} onChange={(event) => setDifficulty(event.target.value as Difficulty)}><option>Easy</option><option>Medium</option><option>Hard</option></select></label><label>Notes <span className="optional-label">optional</span><textarea className="text-input textarea" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Approach, pattern or what you learned…" rows={3}/></label><div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Cancel</button><button type="submit" className="primary-button"><Check size={15}/> Save problem</button></div></form></Modal>;
+function ProblemModal({ selectedDate, onClose, onSave }: { selectedDate: string; onClose: () => void; onSave: (form: ProblemFormValues) => void }) {
+  const [title, setTitle] = useState('');
+  const [url, setUrl] = useState('');
+  const [slug, setSlug] = useState('');
+  const [difficulty, setDifficulty] = useState<Difficulty>('Medium');
+  const [notes, setNotes] = useState('');
+  const [category, setCategory] = useState<ProblemCategory>('DSA');
+  const [topics, setTopics] = useState<string[]>([]);
+  const [language, setLanguage] = useState('');
+  const [questionFrontendId, setQuestionFrontendId] = useState<string | null>(null);
+  const [isPaidOnly, setIsPaidOnly] = useState(false);
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupMessage, setLookupMessage] = useState('');
+  const [lookupError, setLookupError] = useState(false);
+
+  const findDetails = async () => {
+    if (!url.trim()) {
+      setLookupMessage('Paste a LeetCode problem URL or title slug first.');
+      setLookupError(true);
+      return;
+    }
+    setLookupLoading(true);
+    setLookupMessage('');
+    setLookupError(false);
+    try {
+      const metadata = await fetchProblemMetadata(url);
+      setTitle(metadata.title);
+      setSlug(metadata.titleSlug);
+      setDifficulty(metadata.difficulty);
+      setTopics(metadata.topicTags.map((tag) => tag.name));
+      setCategory(suggestProblemCategory(metadata.topicTags));
+      setQuestionFrontendId(metadata.questionFrontendId);
+      setIsPaidOnly(metadata.isPaidOnly);
+      setLookupMessage(`Found #${metadata.questionFrontendId} · ${metadata.topicTags.map((tag) => tag.name).join(', ') || 'No topic tags'}${metadata.isPaidOnly ? ' · Premium' : ''}`);
+    } catch (error) {
+      setLookupMessage(error instanceof Error ? error.message : 'Could not fetch problem details.');
+      setLookupError(true);
+    } finally {
+      setLookupLoading(false);
+    }
+  };
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!title.trim()) return;
+    onSave({
+      title, url, slug: slug || slugFromTitle(title), difficulty, notes, category, topics, language,
+      questionFrontendId, isPaidOnly,
+    });
+  };
+
+  return <Modal title="Log a solved problem" subtitle={`Record an Accepted question for ${prettyDate(selectedDate)}.`} onClose={onClose}>
+    <form onSubmit={submit} className="modal-form">
+      <label>Problem URL
+        <span className="optional-label">Paste URL or slug, then find the details</span>
+        <div className="problem-url-row">
+          <input className="text-input" type="text" value={url} onChange={(event) => {
+            setUrl(event.target.value);
+            setLookupMessage('');
+            setLookupError(false);
+            setSlug('');
+            setQuestionFrontendId(null);
+            setTopics([]);
+            setIsPaidOnly(false);
+            setCategory('DSA');
+          }} placeholder="https://leetcode.com/problems/two-sum/"/>
+          <button type="button" className="secondary-button find-details-button" onClick={() => void findDetails()} disabled={lookupLoading}>
+            {lookupLoading ? <RefreshCw className="spin" size={14}/> : <Search size={14}/>}
+            {lookupLoading ? 'Finding…' : 'Find details'}
+          </button>
+        </div>
+      </label>
+      {lookupMessage && <div className={`problem-lookup-message ${lookupError ? 'error' : 'success'}`}>{lookupMessage}</div>}
+      <label>Problem title<input autoFocus required className="text-input" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Two Sum"/></label>
+      <div className="form-two-col">
+        <label>Difficulty<select className="text-input" value={difficulty} onChange={(event) => setDifficulty(event.target.value as Difficulty)}><option>Easy</option><option>Medium</option><option>Hard</option></select></label>
+        <label>Category<select className="text-input" value={category} onChange={(event) => setCategory(event.target.value as ProblemCategory)}><option>DSA</option><option>Database / SQL</option><option>Shell</option><option>Other</option></select></label>
+      </div>
+      <label>Topics <span className="optional-label">automatically filled when details are found</span><input className="text-input" value={topics.join(', ')} onChange={(event) => setTopics(event.target.value.split(',').map((item) => item.trim()).filter(Boolean))} placeholder="e.g. Array, Hash Table"/></label>
+      <label>Language used<select className="text-input" value={language} onChange={(event) => setLanguage(event.target.value)}>
+        <option value="">Not specified</option><option>Java</option><option>Python</option><option>C++</option><option>C</option><option>JavaScript</option><option>TypeScript</option><option>SQL</option><option>Shell</option><option>Other</option>
+      </select></label>
+      {isPaidOnly && <div className="problem-premium-note">This problem is currently marked Premium by LeetCode. Metadata was still retrieved successfully.</div>}
+      <label>Notes <span className="optional-label">optional</span><textarea className="text-input textarea" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Approach, pattern or what you learned…" rows={3}/></label>
+      <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Cancel</button><button type="submit" className="primary-button"><Check size={15}/> Save problem</button></div>
+    </form>
+  </Modal>;
 }
 
 function LearningLogModal({ modules, selectedDate, initialModule, onClose, onSave }: { modules: LearningModule[]; selectedDate: string; initialModule: string; onClose: () => void; onSave: (form: { moduleId: string; topic: string; activityType: ActivityType; minutes: number; notes: string }) => void }) {
