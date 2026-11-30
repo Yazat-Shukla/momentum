@@ -1,0 +1,97 @@
+"""Fetch public problem metadata from LeetCode's GraphQL endpoint.
+
+No authentication or browser session is used. This endpoint is undocumented and
+may be unavailable on some networks (for example, if a request is blocked).
+"""
+
+import asyncio
+import re
+
+import requests
+
+GRAPHQL_URL = "https://leetcode.com/graphql/"
+
+HEADERS = {
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+    "Origin": "https://leetcode.com",
+    "Referer": "https://leetcode.com/",
+    "User-Agent": "Momentum/0.2 (desktop)",
+}
+
+QUERY = """
+query problem($slug: String!) {
+  question(titleSlug: $slug) {
+    questionFrontendId
+    title
+    titleSlug
+    difficulty
+    isPaidOnly
+    topicTags { name slug }
+  }
+}
+"""
+
+SLUG_RE = re.compile(r"^[a-z0-9-]{1,120}$")
+URL_RE = re.compile(r"leetcode\\.com/problems/([a-z0-9-]+)", re.IGNORECASE)
+
+
+class ProblemNotFound(Exception):
+    """No problem exists with the requested slug."""
+
+
+class UpstreamUnavailable(Exception):
+    """LeetCode could not be reached or returned an unusable response."""
+
+
+def extract_slug(value: str) -> str:
+    """Accept a LeetCode problem URL, a path, or a bare slug."""
+    text = value.strip()
+    match = URL_RE.search(text)
+    slug = (match.group(1) if match else text).strip("/").lower()
+    if not SLUG_RE.fullmatch(slug):
+        raise ValueError(f"not a LeetCode slug or problem URL: {value!r}")
+    return slug
+
+
+def _fetch(slug: str) -> dict:
+    try:
+        response = requests.post(
+            GRAPHQL_URL,
+            json={"query": QUERY, "variables": {"slug": slug}},
+            headers=HEADERS,
+            timeout=20,
+        )
+    except requests.RequestException as exc:
+        raise UpstreamUnavailable(str(exc)) from exc
+
+    if response.status_code != 200:
+        raise UpstreamUnavailable(f"HTTP {response.status_code}")
+
+    try:
+        body = response.json()
+    except ValueError as exc:
+        raise UpstreamUnavailable("LeetCode returned a non-JSON response") from exc
+
+    if body.get("errors"):
+        raise UpstreamUnavailable(f"LeetCode GraphQL errors: {body['errors']}")
+
+    question = (body.get("data") or {}).get("question")
+    if question is None:
+        raise ProblemNotFound(slug)
+
+    return {
+        "questionFrontendId": str(question["questionFrontendId"]),
+        "title": question["title"],
+        "titleSlug": question["titleSlug"],
+        "difficulty": question["difficulty"],
+        "topicTags": [
+            {"name": tag["name"], "slug": tag["slug"]}
+            for tag in question.get("topicTags") or []
+        ],
+        "isPaidOnly": bool(question.get("isPaidOnly")),
+    }
+
+
+async def fetch_problem_meta(value: str) -> dict:
+    return await asyncio.to_thread(_fetch, extract_slug(value))
