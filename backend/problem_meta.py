@@ -33,7 +33,7 @@ query problem($slug: String!) {
 """
 
 SLUG_RE = re.compile(r"^[a-z0-9-]{1,120}$")
-URL_RE = re.compile(r"leetcode\\.com/problems/([a-z0-9-]+)", re.IGNORECASE)
+URL_RE = re.compile(r"leetcode\.com/problems/([a-z0-9-]+)", re.IGNORECASE)
 
 
 class ProblemNotFound(Exception):
