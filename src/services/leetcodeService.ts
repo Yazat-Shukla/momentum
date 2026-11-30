@@ -64,8 +64,18 @@ async function requestStats(username: string, forceRefresh: boolean): Promise<Le
       throw new LeetCodeApiError('The stats API returned an unexpected response.');
     }
 
+    const compatibleStats: LeetCodeProfileStats = {
+      ...body,
+      totalActiveDays: typeof body.totalActiveDays === 'number' ? body.totalActiveDays : 0,
+      submissionCalendar: body.submissionCalendar
+        && typeof body.submissionCalendar === 'object'
+        && !Array.isArray(body.submissionCalendar)
+        ? body.submissionCalendar as Record<string, number>
+        : {},
+    };
+
     return {
-      stats: body,
+      stats: compatibleStats,
       snapshotSource: response.headers.get('X-Snapshot') === 'fresh' ? 'fresh' : 'cached',
     };
   } catch (error) {
