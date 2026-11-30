@@ -436,6 +436,7 @@ function ProblemModal({ selectedDate, onClose, onSave }: { selectedDate: string;
             setTopics([]);
             setIsPaidOnly(false);
             setCategory('DSA');
+            setLanguage('');
           }} placeholder="https://leetcode.com/problems/two-sum/"/>
           <button type="button" className="secondary-button find-details-button" onClick={() => void findDetails()} disabled={lookupLoading}>
             {lookupLoading ? <RefreshCw className="spin" size={14}/> : <Search size={14}/>}
