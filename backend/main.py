@@ -62,7 +62,8 @@ class StatsResponse(BaseModel):
     ranking: int = 0
     totalSolved: int = 0
     difficulty: Difficulty = Field(default_factory=Difficulty)
-    streak: int = 0
+    streak: int = 0  # LeetCode's profile-calendar streak value; shown as max streak in the UI.
+    totalActiveDays: int = 0
     tagCounts: dict[str, int] = Field(default_factory=dict)
     # Exact local timestamp saved at refresh time, not recalculated on reads.
     lastSynced: str
@@ -108,6 +109,7 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any]:
             "hard": counts.get("Hard", 0),
         },
         "streak": int(calendar.get("streak") or 0),
+        "totalActiveDays": int(calendar.get("totalActiveDays") or 0),
         "tagCounts": tags,
         "lastSynced": datetime.now().astimezone().isoformat(timespec="seconds"),
     }
