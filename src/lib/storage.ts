@@ -13,16 +13,38 @@ const CATEGORIES: ProblemCategory[] = ['DSA', 'Database / SQL', 'Shell', 'Other'
 const PROBLEM_STATUSES: ProblemStatus[] = ['solved', 'attempted'];
 const MODULE_STATUSES: ModuleStatus[] = ['not_started', 'in_progress', 'completed'];
 
+function safeProblemSlug(value: string | undefined, title?: string): string {
+  const candidate = (value ?? '').trim().toLowerCase()
+    || (title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return /^[a-z0-9-]{1,120}$/.test(candidate) ? candidate : 'unknown-problem';
+}
+
+function safeProblemUrl(value: string | undefined, slug: string): string {
+  const match = value?.trim().match(/^https?:\/\/(?:www\.)?leetcode\.com\/problems\/([a-z0-9-]{1,120})(?:\/|[?#]|$)/i);
+  return `https://leetcode.com/problems/${(match?.[1] ?? slug).toLowerCase()}/`;
+}
+
+function isSafeResourceUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 function normalizeProblem(entry: Partial<LeetCodeEntry>): LeetCodeEntry {
   const category = CATEGORIES.includes(entry.category as ProblemCategory)
     ? entry.category as ProblemCategory
     : 'DSA';
   const solvedOn = entry.solvedOn ?? '';
+  const title = entry.title ?? 'Untitled problem';
+  const slug = safeProblemSlug(entry.slug, title);
   return {
     id: entry.id ?? '',
-    title: entry.title ?? 'Untitled problem',
-    slug: entry.slug ?? '',
-    url: entry.url ?? '',
+    title,
+    slug,
+    url: safeProblemUrl(entry.url, slug),
     difficulty: entry.difficulty ?? 'Medium',
     solvedOn,
     createdAt: Number.isFinite(entry.createdAt) && Number(entry.createdAt) > 0
@@ -45,7 +67,7 @@ function normalizeModule(module: LearningModule): LearningModule {
       ? module.subtopics.filter((item) => item && typeof item.id === 'string' && typeof item.title === 'string')
       : [],
     resources: Array.isArray(module.resources)
-      ? module.resources.filter((item): item is string => typeof item === 'string')
+      ? module.resources.filter((item): item is string => typeof item === 'string' && isSafeResourceUrl(item))
       : [],
     lastStudiedAt: Number.isFinite(module.lastStudiedAt) && Number(module.lastStudiedAt) > 0
       ? Number(module.lastStudiedAt)
