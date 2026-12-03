@@ -617,3 +617,50 @@ select.text-input {
 @media (max-width: 760px) {
   .roadmap-subtopics { grid-template-columns: 1fr; }
 }
+
+
+/* Monthly DSA topic practice analytics */
+.topic-practice-panel {
+  margin: 0 0 16px;
+}
+.topic-practice-panel .panel-subtitle {
+  margin: 6px 0 0;
+  color: #878ba0;
+  font-size: 10px;
+  line-height: 1.5;
+}
+.topic-practice-total {
+  flex: 0 0 auto;
+  color: #b9aaff;
+  border: 1px solid rgba(137,117,216,.32);
+  background: rgba(120,99,195,.12);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 10px;
+}
+.topic-practice-grid {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 8px 16px;
+}
+.topic-practice-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  min-width: 0;
+  border: 1px solid rgba(62,66,88,.65);
+  background: rgba(31,34,49,.62);
+  border-radius: 8px;
+  color: #b6b8c9;
+  font-size: 10px;
+}
+.topic-practice-row strong {
+  flex: 0 0 auto;
+  color: #d0c6ff;
+  font-size: 10px;
+}
+@media (max-width: 600px) {
+  .topic-practice-grid { grid-template-columns: 1fr; }
+}
