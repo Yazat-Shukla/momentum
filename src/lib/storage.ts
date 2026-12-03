@@ -372,7 +372,11 @@ export async function loadState(): Promise<AppState> {
   ]);
   const problems = problemRows.map((row) => {
     const { topicsJson, ...entry } = row;
-    return normalizeProblem({ ...entry, isPaidOnly: Boolean(row.isPaidOnly) });
+    return normalizeProblem({
+      ...entry,
+      topics: parseJsonArray<string>(topicsJson),
+      isPaidOnly: Boolean(row.isPaidOnly),
+    });
   });
   const modules = moduleRows.map((row) => normalizeModule({
     ...row,
