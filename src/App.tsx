@@ -88,7 +88,11 @@ function App() {
   const onSaveProblem = async (form: ProblemFormValues): Promise<boolean> => {
     const existing = editingProblem;
     const slug = form.slug || slugFromTitle(form.title);
-    const url = form.url.trim() || `https://leetcode.com/problems/${slug}/`;
+    const url = canonicalLeetCodeProblemUrl(form.url, slug);
+    if (!url) {
+      setToast('Use a LeetCode problem URL or a title slug, not an external link.');
+      return false;
+    }
     const entry: LeetCodeEntry = {
       id: existing?.id ?? makeId(),
       createdAt: existing?.createdAt ?? Date.now(),
@@ -624,10 +628,17 @@ function ProblemModal({ selectedDate, initialEntry, onClose, onSave }: {
       setLookupError(true);
       return;
     }
+    const normalizedSlug = slug || slugFromTitle(title);
+    const normalizedUrl = canonicalLeetCodeProblemUrl(url, normalizedSlug);
+    if (!normalizedUrl) {
+      setLookupMessage('Use a LeetCode problem URL or a bare title slug.');
+      setLookupError(true);
+      return;
+    }
     setSaving(true);
     try {
       await onSave({
-        title, url, slug: slug || slugFromTitle(title), difficulty, notes,
+        title, url: normalizedUrl, slug: normalizedSlug, difficulty, notes,
         category, topics, language, questionFrontendId, isPaidOnly, status,
       });
     } finally {
@@ -717,6 +728,27 @@ function LearningLogModal({ modules, selectedDate, initialModule, initialEntry, 
 function Modal({ title, subtitle, onClose, children }: { title: string; subtitle: string; onClose: () => void; children: ReactNode }) {
   useEffect(() => { const listener = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); }; window.addEventListener('keydown', listener); return () => window.removeEventListener('keydown', listener); }, [onClose]);
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><div className="modal-card"><div className="modal-heading"><div><h2>{title}</h2><p>{subtitle}</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={18}/></button></div>{children}</div></div>;
+}
+
+function canonicalLeetCodeProblemUrl(value: string, fallbackSlug: string): string | null {
+  const input = value.trim();
+  const slugPattern = /^[a-z0-9-]{1,120}$/i;
+  const problemPathPattern = /^\/problems\/([a-z0-9-]{1,120})(?:\/|$)/i;
+
+  if (!input) return `https://leetcode.com/problems/${fallbackSlug}/`;
+  if (slugPattern.test(input)) return `https://leetcode.com/problems/${input.toLowerCase()}/`;
+
+  try {
+    const parsed = new URL(input);
+    if (
+      !['http:', 'https:'].includes(parsed.protocol)
+      || !['leetcode.com', 'www.leetcode.com'].includes(parsed.hostname.toLowerCase())
+    ) return null;
+    const match = parsed.pathname.match(problemPathPattern);
+    return match ? `https://leetcode.com/problems/${match[1].toLowerCase()}/` : null;
+  } catch {
+    return null;
+  }
 }
 
 function moduleTitle(modules: LearningModule[], id: string): string { return modules.find((item) => item.id === id)?.title ?? 'Learning module'; }
