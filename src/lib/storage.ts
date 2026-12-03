@@ -261,6 +261,8 @@ export function validateAppState(input: unknown): AppState {
     throw new Error('Backup is missing problems, modules, logs or settings.');
   }
   const ids = new Set<string>();
+  const problemKeys = new Set<string>();
+  const moduleIds = new Set(candidate.modules.filter((item) => item && typeof item.id === 'string').map((item) => item.id));
   for (const problem of candidate.problems) {
     if (!problem || typeof problem.id !== 'string' || !problem.id || typeof problem.title !== 'string' || !problem.title.trim() || typeof problem.slug !== 'string' || !problem.slug || typeof problem.solvedOn !== 'string') {
       throw new Error('Backup contains an invalid problem record.');
@@ -270,6 +272,12 @@ export function validateAppState(input: unknown): AppState {
     if ((problem.category !== undefined && !CATEGORIES.includes(problem.category)) || !['Easy', 'Medium', 'Hard'].includes(problem.difficulty)) {
       throw new Error(`Problem "${problem.title}" has an invalid category or difficulty.`);
     }
+    if (problem.status !== undefined && !PROBLEM_STATUSES.includes(problem.status)) {
+      throw new Error(`Problem "${problem.title}" has an invalid solved/attempted status.`);
+    }
+    const uniqueKey = `${problem.slug.toLowerCase()}|${problem.solvedOn}`;
+    if (problemKeys.has(uniqueKey)) throw new Error(`Problem "${problem.title}" is duplicated on the same date.`);
+    problemKeys.add(uniqueKey);
   }
   for (const module of candidate.modules) {
     if (!module || typeof module.id !== 'string' || !module.id || typeof module.title !== 'string' || !module.title.trim() || !MODULE_STATUSES.includes(module.status)) {
@@ -277,6 +285,9 @@ export function validateAppState(input: unknown): AppState {
     }
     if (ids.has(`module:${module.id}`)) throw new Error('Backup contains duplicate module IDs.');
     ids.add(`module:${module.id}`);
+    if (Array.isArray(module.subtopics) && module.subtopics.some((item) => !item || typeof item.id !== 'string' || typeof item.title !== 'string' || typeof item.completed !== 'boolean')) {
+      throw new Error(`Module "${module.title}" has an invalid subtopic.`);
+    }
   }
   for (const log of candidate.logs) {
     if (!log || typeof log.id !== 'string' || !log.id || typeof log.moduleId !== 'string' || typeof log.topic !== 'string' || !log.topic.trim() || typeof log.logDate !== 'string' || !Number.isFinite(Number(log.minutes)) || Number(log.minutes) <= 0) {
@@ -284,6 +295,7 @@ export function validateAppState(input: unknown): AppState {
     }
     if (ids.has(`log:${log.id}`)) throw new Error('Backup contains duplicate learning-log IDs.');
     ids.add(`log:${log.id}`);
+    if (!moduleIds.has(log.moduleId)) throw new Error(`Learning log "${log.topic}" references a missing roadmap module.`);
   }
   const settings = candidate.settings as AppSettings;
   if (typeof settings.leetcodeProfile !== 'string' || !Number.isInteger(Number(settings.dailyTarget)) || Number(settings.dailyTarget) < 1 || Number(settings.dailyTarget) > 20 || typeof settings.trackingStart !== 'string') {
