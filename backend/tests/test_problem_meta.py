@@ -27,6 +27,8 @@ class ProblemMetaTests(unittest.TestCase):
             problem_meta.extract_slug("https://example.com/not-a-problem")
         with self.assertRaises(ValueError):
             problem_meta.extract_slug("../bad")
+        with self.assertRaises(ValueError):
+            problem_meta.extract_slug("https://example.com/leetcode.com/problems/two-sum/")
 
     @patch("problem_meta.requests.post")
     def test_fetches_and_normalizes_metadata(self, post):
