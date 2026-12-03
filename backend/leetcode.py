@@ -13,6 +13,7 @@ import asyncio
 import json
 import os
 import random
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -76,6 +77,7 @@ class LeetCodeClient:
         )
         self._session = requests.Session()
         self._session.headers.update(HEADERS)
+        self._network_lock = threading.Lock()
 
     # ---------- interface used by main.py ----------
 
@@ -90,6 +92,12 @@ class LeetCodeClient:
     # ---------- providers ----------
 
     def _from_network(self, username: str) -> dict[str, Any]:
+        # requests.Session is not guaranteed to be thread-safe. Serialize
+        # upstream calls and the shared throttle state across worker threads.
+        with self._network_lock:
+            return self._from_network_locked(username)
+
+    def _from_network_locked(self, username: str) -> dict[str, Any]:
         body = {"query": STATS_QUERY, "variables": {"username": username}}
 
         for attempt in range(self._max_retries):
