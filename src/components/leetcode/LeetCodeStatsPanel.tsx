@@ -171,7 +171,7 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
             <div className="lc-remote-stat primary"><span>Total solved</span><strong>{number(stats.totalSolved)}</strong><small>@{stats.username}</small></div>
             <div className="lc-remote-stat"><Trophy size={15}/><span>Global ranking</span><strong>{stats.ranking ? `#${number(stats.ranking)}` : '—'}</strong></div>
             <div className="lc-remote-stat"><Flame size={15}/><span>All-time max streak</span><strong>{number(stats.streak)} days</strong></div>
-            <div className="lc-remote-stat"><Activity size={15}/><span>Total active days</span><strong>{number(stats.totalActiveDays ?? 0)}</strong></div>
+            <div className="lc-remote-stat"><Activity size={15}/><span>Total active days</span><strong>{calendarAvailable ? number(stats.totalActiveDays ?? 0) : '—'}</strong></div>
           </div>
           <div className="lc-remote-lower">
             <div className="lc-profile-left-column">
