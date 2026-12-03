@@ -140,6 +140,9 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
   const currentMonthActiveDays = monthActivity.filter((day) => day.count > 0).length;
   const historicalCalendar = calendarAvailable ? calendarSummary(calendar) : null;
   const maxDailySubmissions = Math.max(1, ...monthActivity.map((day) => day.count));
+  // A fixed minimum keeps a quiet month visually honest: 2 submissions
+  // should not occupy the whole chart just because they are this month's peak.
+  const chartScaleMax = Math.max(8, Math.ceil(maxDailySubmissions / 4) * 4);
   const chartWidth = 1000;
   const chartLeft = 24;
   const chartRight = 986;
@@ -152,8 +155,8 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
     return {
       ...day,
       x: chartLeft + chartStep * (index + 0.5),
-      y: chartBottom - (day.count / maxDailySubmissions) * (chartBottom - chartTop),
-      trendY: chartBottom - (rollingAverage / maxDailySubmissions) * (chartBottom - chartTop),
+      y: chartBottom - (day.count / chartScaleMax) * (chartBottom - chartTop),
+      trendY: chartBottom - (rollingAverage / chartScaleMax) * (chartBottom - chartTop),
     };
   });
   // The bars show exact daily counts; the smoother line is a trailing 7-day average.
@@ -164,7 +167,7 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
     -1,
   );
   const trendPoints = lastActiveIndex >= 0
-    ? chartPoints.slice(0, Math.min(chartPoints.length, lastActiveIndex + 7))
+    ? chartPoints.slice(0, Math.min(chartPoints.length, lastActiveIndex + 8))
     : [];
   const trendPath = trendPoints.reduce((path, point, index) => {
     if (index === 0) return `M ${point.x} ${point.trendY}`;
@@ -255,7 +258,7 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
                       <stop offset="100%" stopColor="#8e75ed"/>
                     </linearGradient>
                     <filter id="lc-hybrid-glow" x="-100%" y="-100%" width="300%" height="300%">
-                      <feGaussianBlur stdDeviation="4" result="blur"/>
+                      <feGaussianBlur stdDeviation="2" result="blur"/>
                       <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
                     </filter>
                   </defs>
@@ -282,7 +285,11 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
                   {trendPoints.length > 0 && <path d={areaPath} fill="url(#lc-hybrid-area)"/>}
                   {chartPoints.filter((point) => point.count > 0).map((point) => {
                     const barWidth = Math.min(19, chartStep * 0.62);
-                    const barHeight = Math.max(5, (point.count / maxDailySubmissions) * (chartBottom - chartTop));
+                    const barHeight = (point.count / chartScaleMax) * (chartBottom - chartTop);
+                    const greenOpacity = Math.min(0.82, 0.24 + point.count * 0.09);
+                    const greenLightness = Math.min(72, 42 + point.count * 3.5);
+                    const purpleGlow = Math.min(0.34, 0.12 + point.count * 0.045);
+                    const glowBlur = Math.min(3.5, 1 + point.count * 0.45);
                     return (
                       <g key={`bar-${point.key}`}>
                         <title>{`${point.day} ${monthLabel()}: ${point.count} submissions`}</title>
@@ -292,8 +299,8 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
                           width={barWidth}
                           height={barHeight}
                           rx={barWidth / 2}
-                          fill="url(#lc-hybrid-bars)"
-                          filter="url(#lc-hybrid-glow)"
+                          fill={`hsla(148, 48%, ${greenLightness}%, ${greenOpacity})`}
+                          style={{ filter: `drop-shadow(0 0 ${glowBlur}px rgba(165, 143, 255, ${purpleGlow}))` }}
                         />
                       </g>
                     );
