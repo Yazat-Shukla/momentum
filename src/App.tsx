@@ -201,7 +201,7 @@ function OverviewPage({ data, setPage, onAddProblem, onOpenLog, onEditProblem, o
   const todayMinutes = todaysLogs.reduce((sum, item) => sum + item.minutes, 0);
   const weekStart = new Date(); weekStart.setHours(0, 0, 0, 0); weekStart.setDate(weekStart.getDate() - 6);
   const weekStartKey = localDateKey(weekStart);
-  const weekLogs = data.logs.filter((item) => item.logDate >= weekStartKey);
+  const weekLogs = data.logs.filter((item) => item.logDate >= weekStartKey && item.logDate <= today);
   const weekMinutes = weekLogs.reduce((sum, item) => sum + item.minutes, 0);
   const completedModules = data.modules.filter((item) => item.status === 'completed').length;
   const currentModule = data.modules.find((item) => item.status === 'in_progress');
