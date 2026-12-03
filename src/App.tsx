@@ -5,8 +5,8 @@ import {
   GraduationCap, LayoutDashboard, Link2, Plus, RefreshCw, Search, Settings,
   Target, Trash2, X, Clock3, NotebookPen, Sparkles,
 } from 'lucide-react';
-import type { ActivityType, AppState, Difficulty, LearningModule, ModuleStatus, ProblemCategory } from './types';
-import { addLearningLog, addProblem, deleteLearningLog, deleteProblem, exportState, importState, loadState, saveSettings, updateModuleStatus } from './lib/storage';
+import type { ActivityType, AppState, Difficulty, LearningLog, LearningModule, LeetCodeEntry, ModuleStatus, ProblemCategory, ProblemStatus, RoadmapSubtopic } from './types';
+import { addLearningLog, addProblem, deleteLearningLog, deleteProblem, exportState, importState, loadState, saveSettings, updateLearningLog, updateModuleStatus, updateModuleSubtopics, updateProblem, validateAppState } from './lib/storage';
 import { formatDuration, makeId, slugFromTitle } from './lib/helpers';
 import { localDateKey, prettyDate, shortDate } from './lib/date';
 import './styles.css';
@@ -26,6 +26,7 @@ type ProblemFormValues = {
   language: string;
   questionFrontendId: string | null;
   isPaidOnly: boolean;
+  status: ProblemStatus;
 };
 
 const navItems: { id: Page; label: string; icon: typeof LayoutDashboard }[] = [
@@ -41,6 +42,8 @@ function App() {
   const [selectedDate, setSelectedDate] = useState(localDateKey());
   const [problemModal, setProblemModal] = useState(false);
   const [logModal, setLogModal] = useState(false);
+  const [editingProblem, setEditingProblem] = useState<LeetCodeEntry | null>(null);
+  const [editingLog, setEditingLog] = useState<LearningLog | null>(null);
   const [preselectedModule, setPreselectedModule] = useState('python-advanced');
   const [toast, setToast] = useState('');
   const [loading, setLoading] = useState(true);
@@ -62,35 +65,75 @@ function App() {
     setLogModal(true);
   };
 
-  const runMutation = async (action: () => Promise<void>, success: string) => {
+  const runMutation = async (action: () => Promise<void>, success: string): Promise<boolean> => {
     try {
       await action();
       await refresh();
       setToast(success);
+      return true;
     } catch (error) {
       setToast(error instanceof Error ? error.message : 'Something went wrong.');
+      return false;
     }
   };
 
-  const onAddProblem = async (form: ProblemFormValues) => {
-    const slug = form.slug || slugFromTitle(form.title);
-    const url = form.url.trim() || `https://leetcode.com/problems/${slug}/`;
-    await runMutation(() => addProblem({
-      id: makeId(), title: form.title.trim(), slug, url,
-      difficulty: form.difficulty, solvedOn: selectedDate, notes: form.notes.trim(),
-      category: form.category, topics: form.topics, language: form.language,
-      questionFrontendId: form.questionFrontendId, isPaidOnly: form.isPaidOnly,
-    }), 'LeetCode problem logged.');
-    setProblemModal(false);
+  const openProblemEditor = (entry?: LeetCodeEntry) => {
+    setSelectedDate(entry?.solvedOn ?? localDateKey());
+    setEditingProblem(entry ?? null);
+    setProblemModal(true);
   };
 
-  const onAddLog = async (form: { moduleId: string; topic: string; activityType: ActivityType; minutes: number; notes: string }) => {
-    await runMutation(() => addLearningLog({
-      id: makeId(), moduleId: form.moduleId, topic: form.topic.trim(),
-      activityType: form.activityType, minutes: form.minutes, logDate: selectedDate, notes: form.notes.trim(),
-    }), 'Learning session saved.');
-    setLogModal(false);
+  const openLearningLogEditor = (entry?: LearningLog) => {
+    setSelectedDate(entry?.logDate ?? localDateKey());
+    setEditingLog(entry ?? null);
+    setPreselectedModule(entry?.moduleId ?? data?.modules.find((item) => item.status === 'in_progress')?.id ?? '');
+    setLogModal(true);
   };
+
+  const onSaveProblem = async (form: ProblemFormValues): Promise<boolean> => {
+    const existing = editingProblem;
+    const slug = form.slug || slugFromTitle(form.title);
+    const url = form.url.trim() || `https://leetcode.com/problems/${slug}/`;
+    const entry: LeetCodeEntry = {
+      id: existing?.id ?? makeId(),
+      createdAt: existing?.createdAt ?? Date.now(),
+      title: form.title.trim(), slug, url,
+      difficulty: form.difficulty, solvedOn: selectedDate, notes: form.notes.trim(),
+      category: form.category, topics: form.topics, language: form.language,
+      questionFrontendId: form.questionFrontendId, isPaidOnly: form.isPaidOnly, status: form.status,
+    };
+    const success = await runMutation(
+      () => existing ? updateProblem(entry) : addProblem(entry),
+      existing ? 'Problem updated.' : 'LeetCode problem logged.',
+    );
+    if (success) {
+      setProblemModal(false);
+      setEditingProblem(null);
+    }
+    return success;
+  };
+
+  const onSaveLog = async (form: { moduleId: string; topic: string; activityType: ActivityType; minutes: number; notes: string }): Promise<boolean> => {
+    const existing = editingLog;
+    const log: LearningLog = {
+      id: existing?.id ?? makeId(),
+      createdAt: existing?.createdAt ?? Date.now(),
+      moduleId: form.moduleId, topic: form.topic.trim(),
+      activityType: form.activityType, minutes: form.minutes, logDate: selectedDate, notes: form.notes.trim(),
+    };
+    const success = await runMutation(
+      () => existing ? updateLearningLog(log) : addLearningLog(log),
+      existing ? 'Learning session updated.' : 'Learning session saved.',
+    );
+    if (success) {
+      setLogModal(false);
+      setEditingLog(null);
+    }
+    return success;
+  };
+
+  const onUpdateSubtopics = (id: string, subtopics: RoadmapSubtopic[]) =>
+    runMutation(() => updateModuleSubtopics(id, subtopics), 'Roadmap subtopics updated.');
 
   if (loading || !data) return <div className="loading-screen"><div className="brand-mark large">M</div><span>Opening your learning workspace…</span></div>;
 
@@ -128,16 +171,16 @@ function App() {
         </header>
 
         <div className="page-content">
-          {page === 'overview' && <OverviewPage data={data} setPage={setPage} onAddProblem={() => { setSelectedDate(localDateKey()); setProblemModal(true); }} onOpenLog={() => { setSelectedDate(localDateKey()); openLog(); }} onDeleteProblem={(id) => runMutation(() => deleteProblem(id), 'Problem removed.')} onDeleteLog={(id) => runMutation(() => deleteLearningLog(id), 'Learning log removed.')} />}
-          {page === 'leetcode' && <LeetCodePage data={data} selectedDate={selectedDate} setSelectedDate={setSelectedDate} onAdd={() => setProblemModal(true)} onDelete={(id) => runMutation(() => deleteProblem(id), 'Problem removed.')} />}
-          {page === 'roadmap' && <RoadmapPage data={data} onStatusChange={(id, status) => runMutation(() => updateModuleStatus(id, status), 'Roadmap updated.')} onLog={(id) => openLog(id)} />}
-          {page === 'timeline' && <TimelinePage data={data} selectedDate={selectedDate} setSelectedDate={setSelectedDate} onAddProblem={() => setProblemModal(true)} onAddLog={() => openLog()} onDeleteProblem={(id) => runMutation(() => deleteProblem(id), 'Problem removed.')} onDeleteLog={(id) => runMutation(() => deleteLearningLog(id), 'Learning log removed.')} />}
+          {page === 'overview' && <OverviewPage data={data} setPage={setPage} onAddProblem={() => openProblemEditor()} onOpenLog={() => openLearningLogEditor()} onEditProblem={openProblemEditor} onEditLog={openLearningLogEditor} onDeleteProblem={(id) => runMutation(() => deleteProblem(id), 'Problem removed.')} onDeleteLog={(id) => runMutation(() => deleteLearningLog(id), 'Learning log removed.')} />}
+          {page === 'leetcode' && <LeetCodePage data={data} selectedDate={selectedDate} setSelectedDate={setSelectedDate} onAdd={() => openProblemEditor()} onEdit={openProblemEditor} onDelete={(id) => runMutation(() => deleteProblem(id), 'Problem removed.')} />}
+          {page === 'roadmap' && <RoadmapPage data={data} onStatusChange={(id, status) => runMutation(() => updateModuleStatus(id, status), 'Roadmap updated.')} onSubtopicsChange={onUpdateSubtopics} onLog={(id) => openLearningLogEditor()} />}
+          {page === 'timeline' && <TimelinePage data={data} selectedDate={selectedDate} setSelectedDate={setSelectedDate} onAddProblem={() => openProblemEditor()} onAddLog={() => openLearningLogEditor()} onEditProblem={openProblemEditor} onEditLog={openLearningLogEditor} onDeleteProblem={(id) => runMutation(() => deleteProblem(id), 'Problem removed.')} onDeleteLog={(id) => runMutation(() => deleteLearningLog(id), 'Learning log removed.')} />}
           {page === 'settings' && <SettingsPage data={data} onSave={(settings) => runMutation(() => saveSettings(settings), 'Settings saved.')} onImport={async (state) => runMutation(() => importState(state), 'Backup imported.')} />}
         </div>
       </main>
 
-      {problemModal && <ProblemModal selectedDate={selectedDate} onClose={() => setProblemModal(false)} onSave={onAddProblem}/>}
-      {logModal && <LearningLogModal modules={data.modules} selectedDate={selectedDate} initialModule={preselectedModule} onClose={() => setLogModal(false)} onSave={onAddLog}/>}
+      {problemModal && <ProblemModal key={editingProblem?.id ?? 'new-problem'} selectedDate={selectedDate} initialEntry={editingProblem ?? undefined} onClose={() => { setProblemModal(false); setEditingProblem(null); }} onSave={onSaveProblem}/>}
+      {logModal && <LearningLogModal key={editingLog?.id ?? 'new-log'} modules={data.modules} selectedDate={selectedDate} initialModule={preselectedModule} initialEntry={editingLog ?? undefined} onClose={() => { setLogModal(false); setEditingLog(null); }} onSave={onSaveLog}/ >}
       {toast && <div className="toast"><CheckCircle2 size={17}/>{toast}</div>}
     </div>
   );
