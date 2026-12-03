@@ -8,10 +8,10 @@ import problem_meta
 
 class ProblemMetaTests(unittest.TestCase):
     def setUp(self):
-        problem_meta._fetch.cache_clear()
+        problem_meta._fetch_cached.cache_clear()
 
     def tearDown(self):
-        problem_meta._fetch.cache_clear()
+        problem_meta._fetch_cached.cache_clear()
 
     def test_extracts_full_problem_url(self):
         self.assertEqual(
