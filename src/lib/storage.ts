@@ -236,7 +236,7 @@ async function getDatabase(): Promise<Database> {
         }
       }
       const existingSettings = await db.select<{ key: string; value: string }[]>('SELECT key,value FROM app_settings');
-      if (!existingSettings.some((item) => item.key === 'leetcodeProfile')) {
+      if (!existingSettings.some((item) => item.key === 'leetcodeProfile' || item.key === 'appSettings')) {
         for (const [key, value] of Object.entries(initialSettings)) {
           await db.execute('INSERT OR IGNORE INTO app_settings (key,value) VALUES (?,?)', [key, String(value)]);
         }
@@ -351,14 +351,18 @@ export async function loadState(): Promise<AppState> {
   }));
   const logs = logRows.map((row) => normalizeLog(row));
   const stored = Object.fromEntries(settingRows.map((item) => [item.key, item.value]));
+  let groupedSettings: Partial<AppSettings> = {};
+  if (typeof stored.appSettings === 'string') {
+    try { groupedSettings = JSON.parse(stored.appSettings) as Partial<AppSettings>; } catch { groupedSettings = {}; }
+  }
   return {
     problems,
     modules,
     logs,
     settings: {
-      leetcodeProfile: stored.leetcodeProfile ?? initialSettings.leetcodeProfile,
-      dailyTarget: Number(stored.dailyTarget ?? initialSettings.dailyTarget),
-      trackingStart: stored.trackingStart ?? initialSettings.trackingStart,
+      leetcodeProfile: groupedSettings.leetcodeProfile ?? stored.leetcodeProfile ?? initialSettings.leetcodeProfile,
+      dailyTarget: Number(groupedSettings.dailyTarget ?? stored.dailyTarget ?? initialSettings.dailyTarget),
+      trackingStart: groupedSettings.trackingStart ?? stored.trackingStart ?? initialSettings.trackingStart,
     },
   };
 }
@@ -397,9 +401,10 @@ async function applyImportAtomically(db: Database, state: AppState): Promise<voi
       [item.id,item.moduleId,item.topic,item.activityType,item.minutes,item.logDate,item.notes,item.createdAt],
     );
   }
-  for (const [key,value] of Object.entries(state.settings)) {
-    await db.execute('INSERT INTO import_stage_settings (key,value) VALUES (?,?)', [key,String(value)]);
-  }
+  await db.execute(
+    'INSERT INTO import_stage_settings (key,value) VALUES (?,?)',
+    ['appSettings', JSON.stringify(state.settings)],
+  );
 
   // SQLite executes this INSERT and the complete trigger body atomically. If
   // a constraint fails during replacement, the previous live tables survive.
@@ -561,16 +566,11 @@ export async function updateModuleSubtopics(id: string, subtopics: RoadmapSubtop
 export async function saveSettings(settings: AppSettings): Promise<void> {
   if (!isTauri()) { writeLocal((state) => ({ ...state, settings })); return; }
   const db = await getDatabase();
-  await db.execute('BEGIN IMMEDIATE TRANSACTION');
-  try {
-    for (const [key, value] of Object.entries(settings)) {
-      await db.execute('INSERT OR REPLACE INTO app_settings (key,value) VALUES (?,?)', [key, String(value)]);
-    }
-    await db.execute('COMMIT');
-  } catch (error) {
-    try { await db.execute('ROLLBACK'); } catch { /* Keep original error. */ }
-    throw error;
-  }
+  // Store settings as one JSON value so the three preferences change atomically.
+  await db.execute(
+    'INSERT OR REPLACE INTO app_settings (key,value) VALUES (?,?)',
+    ['appSettings', JSON.stringify(settings)],
+  );
 }
 
 export async function exportState(): Promise<AppState> {
