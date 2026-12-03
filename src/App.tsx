@@ -78,10 +78,10 @@ function App() {
     setProblemModal(true);
   };
 
-  const openLearningLogEditor = (entry?: LearningLog) => {
+  const openLearningLogEditor = (entry?: LearningLog, moduleId?: string) => {
     setSelectedDate(entry?.logDate ?? localDateKey());
     setEditingLog(entry ?? null);
-    setPreselectedModule(entry?.moduleId ?? data?.modules.find((item) => item.status === 'in_progress')?.id ?? '');
+    setPreselectedModule(entry?.moduleId ?? moduleId ?? data?.modules.find((item) => item.status === 'in_progress')?.id ?? '');
     setLogModal(true);
   };
 
@@ -161,14 +161,14 @@ function App() {
           <div className="topbar-right">
             <div className="today-pill"><CalendarDays size={15}/>{prettyDate(localDateKey())}</div>
             <button className="icon-button" title="Open LeetCode profile" onClick={() => window.open(data.settings.leetcodeProfile, '_blank', 'noopener,noreferrer')}><ExternalLink size={17}/></button>
-            <button className="primary-button compact" onClick={() => openLog()}><Plus size={16}/> Log learning</button>
+            <button className="primary-button compact" onClick={() => openLearningLogEditor()}><Plus size={16}/> Log learning</button>
           </div>
         </header>
 
         <div className="page-content">
           {page === 'overview' && <OverviewPage data={data} setPage={setPage} onAddProblem={() => openProblemEditor()} onOpenLog={() => openLearningLogEditor()} onEditProblem={openProblemEditor} onEditLog={openLearningLogEditor} onDeleteProblem={(id) => runMutation(() => deleteProblem(id), 'Problem removed.')} onDeleteLog={(id) => runMutation(() => deleteLearningLog(id), 'Learning log removed.')} />}
           {page === 'leetcode' && <LeetCodePage data={data} selectedDate={selectedDate} setSelectedDate={setSelectedDate} onAdd={() => openProblemEditor()} onEdit={openProblemEditor} onDelete={(id) => runMutation(() => deleteProblem(id), 'Problem removed.')} />}
-          {page === 'roadmap' && <RoadmapPage data={data} onStatusChange={(id, status) => runMutation(() => updateModuleStatus(id, status), 'Roadmap updated.')} onSubtopicsChange={onUpdateSubtopics} onLog={(id) => openLearningLogEditor()} />}
+          {page === 'roadmap' && <RoadmapPage data={data} onStatusChange={(id, status) => runMutation(() => updateModuleStatus(id, status), 'Roadmap updated.')} onSubtopicsChange={onUpdateSubtopics} onLog={(id) => openLearningLogEditor(undefined, id)} />}
           {page === 'timeline' && <TimelinePage data={data} selectedDate={selectedDate} setSelectedDate={setSelectedDate} onAddProblem={() => openProblemEditor()} onAddLog={() => openLearningLogEditor()} onEditProblem={openProblemEditor} onEditLog={openLearningLogEditor} onDeleteProblem={(id) => runMutation(() => deleteProblem(id), 'Problem removed.')} onDeleteLog={(id) => runMutation(() => deleteLearningLog(id), 'Learning log removed.')} />}
           {page === 'settings' && <SettingsPage data={data} onSave={(settings) => runMutation(() => saveSettings(settings), 'Settings saved.')} onImport={async (state) => runMutation(() => importState(state), 'Backup imported.')} />}
         </div>
