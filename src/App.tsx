@@ -330,7 +330,7 @@ function LeetCodePage({ data, selectedDate, setSelectedDate, onAdd, onEdit, onDe
       <div className="note-strip"><Activity size={16}/><span>Only accepted DSA problems count toward this target. Attempts and non-DSA categories remain in your full history.</span></div>
     </section>
     <section className="panel topic-practice-panel">
-      <div className="panel-heading"><div><span className="section-kicker">THIS MONTH · ACCEPTED DSA</span><h2>Topics you've practised</h2><p className="panel-subtitle">Counts each topic once per accepted problem. This describes your logged practice, not a skill rating.</p></div><span className="topic-practice-total">{topicSummary.length} topics</span></div>
+      <div className="panel-heading"><div><span className="section-kicker">THIS MONTH · ACCEPTED DSA</span><h2>Topics you've practised</h2><p className="panel-subtitle">Counts each topic once per accepted problem. This describes your logged practice, not a skill rating.</p></div><span className="topic-practice-total">{topicSummary.length} {topicSummary.length === 1 ? 'topic' : 'topics'}</span></div>
       {topicSummary.length ? <div className="topic-practice-grid">{topicSummary.map(([topic, count]) => <div className="topic-practice-row" key={topic}><span>{topic}</span><strong>{count} {count === 1 ? 'problem' : 'problems'}</strong></div>)}</div> : <div className="empty-inline"><Activity size={17}/><span>No topic-tagged accepted DSA problems logged this month yet.</span></div>}
     </section>
     <section className="panel all-problems-panel">
