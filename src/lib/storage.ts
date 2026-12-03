@@ -563,6 +563,16 @@ export async function updateModuleSubtopics(id: string, subtopics: RoadmapSubtop
   await db.execute('UPDATE learning_modules SET subtopics_json = ? WHERE id = ?', [JSON.stringify(subtopics), id]);
 }
 
+export async function updateModuleResources(id: string, resources: string[]): Promise<void> {
+  const normalized = Array.from(new Set(resources.map((resource) => resource.trim()).filter(Boolean)));
+  if (!isTauri()) {
+    writeLocal((state) => ({ ...state, modules: state.modules.map((item) => item.id === id ? { ...item, resources: normalized } : item) }));
+    return;
+  }
+  const db = await getDatabase();
+  await db.execute('UPDATE learning_modules SET resources_json = ? WHERE id = ?', [JSON.stringify(normalized), id]);
+}
+
 export async function saveSettings(settings: AppSettings): Promise<void> {
   if (!isTauri()) { writeLocal((state) => ({ ...state, settings })); return; }
   const db = await getDatabase();
