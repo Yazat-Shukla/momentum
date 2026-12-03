@@ -137,8 +137,31 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
   const calendarAvailable = Object.keys(calendar).length > 0;
   const monthActivity = stats && calendarAvailable ? activityForCurrentMonth(calendar) : [];
   const currentMonthSubmissions = monthActivity.reduce((total, day) => total + day.count, 0);
+  const currentMonthActiveDays = monthActivity.filter((day) => day.count > 0).length;
   const historicalCalendar = calendarAvailable ? calendarSummary(calendar) : null;
   const maxDailySubmissions = Math.max(1, ...monthActivity.map((day) => day.count));
+  const chartWidth = 1000;
+  const chartLeft = 24;
+  const chartRight = 986;
+  const chartTop = 18;
+  const chartBottom = 168;
+  const chartStep = monthActivity.length ? (chartRight - chartLeft) / monthActivity.length : 0;
+  const chartPoints = monthActivity.map((day, index) => ({
+    ...day,
+    x: chartLeft + chartStep * (index + 0.5),
+    y: chartBottom - (day.count / maxDailySubmissions) * (chartBottom - chartTop),
+  }));
+  const trendPath = chartPoints.reduce((path, point, index) => {
+    if (index === 0) return `M ${point.x} ${point.y}`;
+    const previous = chartPoints[index - 1];
+    const dx = point.x - previous.x;
+    return `${path} C ${previous.x + dx / 3} ${previous.y}, ${point.x - dx / 3} ${point.y}, ${point.x} ${point.y}`;
+  }, '');
+  const firstPoint = chartPoints[0];
+  const lastPoint = chartPoints[chartPoints.length - 1];
+  const areaPath = chartPoints.length
+    ? `${trendPath} L ${lastPoint.x} ${chartBottom} L ${firstPoint.x} ${chartBottom} Z`
+    : '';
 
   return (
     <section className="panel lc-remote-panel">
@@ -181,32 +204,87 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
                 <div className="lc-difficulty-row"><span>Medium</span><strong>{number(stats.difficulty.medium)}</strong><i><b className="medium" style={{ width: `${stats.totalSolved ? stats.difficulty.medium / stats.totalSolved * 100 : 0}%` }}/></i></div>
                 <div className="lc-difficulty-row"><span>Hard</span><strong>{number(stats.difficulty.hard)}</strong><i><b className="hard" style={{ width: `${stats.totalSolved ? stats.difficulty.hard / stats.totalSolved * 100 : 0}%` }}/></i></div>
               </div>
-              <div className="lc-monthly-activity">
-                <div className="lc-monthly-heading">
-                  <span className="section-kicker">{monthLabel().toUpperCase()} ACTIVITY</span>
-                  <strong>{calendarAvailable ? `${number(currentMonthSubmissions)} submissions` : 'Not synced'}</strong>
-                </div>
-                {monthActivity.length ? (
-                  <div className="lc-month-bars" role="img" aria-label={`Daily LeetCode submissions during ${monthLabel()}`}>
-                    {monthActivity.map((day) => (
-                      <div className="lc-month-day" key={day.key} title={`${day.day} ${monthLabel()}: ${day.count} submissions`}>
-                        <div className="lc-month-bar-track">
-                          <div className="lc-month-bar" style={{ height: `${day.count ? Math.max(5, day.count / maxDailySubmissions * 100) : 2}%` }}/>
-                        </div>
-                        <span>{day.day === 1 || day.day % 5 === 0 || day.day === monthActivity.length ? day.day : ''}</span>
-                      </div>
-                    ))}
-                  </div>
-                ) : <span className="lc-empty-tags">Calendar data is not in this saved snapshot. Select Refresh now to fetch it.</span>}
-                {historicalCalendar && <p className="lc-monthly-caption">
-                  Returned calendar: {number(historicalCalendar.totalSubmissions)} submissions across {number(historicalCalendar.activeDates)} active dates ({historicalCalendar.range})
-                </p>}
-              </div>
+
             </div>
             <div className="lc-topics-breakdown">
               <span className="section-kicker">TOP SOLVED TOPICS</span>
               {tags.length ? tags.map(([tag, count]) => <div className="lc-topic-row" key={tag}><span>{tag}</span><strong>{number(count)}</strong></div>) : <span className="lc-empty-tags">No topic breakdown returned.</span>}
             </div>
+          </div>
+          <div className="lc-monthly-activity lc-monthly-activity-full">
+            <div className="lc-monthly-heading">
+              <div className="lc-monthly-title">
+                <span className="section-kicker">{monthLabel().toUpperCase()} ACTIVITY</span>
+                <h3>Submission activity</h3>
+                <p>Daily submissions across the current month</p>
+              </div>
+              <div className="lc-monthly-summary">
+                <div><strong>{calendarAvailable ? number(currentMonthSubmissions) : '—'}</strong><span>Submissions</span></div>
+                <div><strong>{calendarAvailable ? number(currentMonthActiveDays) : '—'}</strong><span>Active days</span></div>
+              </div>
+            </div>
+            {monthActivity.length ? (
+              <div className="lc-hybrid-chart">
+                <svg viewBox={`0 0 ${chartWidth} 220`} role="img" aria-label={`Daily LeetCode submissions during ${monthLabel()}`}>
+                  <defs>
+                    <linearGradient id="lc-hybrid-area" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#a995ff" stopOpacity=".30"/>
+                      <stop offset="100%" stopColor="#8a72e6" stopOpacity=".015"/>
+                    </linearGradient>
+                    <linearGradient id="lc-hybrid-bars" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#c5b3ff"/>
+                      <stop offset="100%" stopColor="#735bd2"/>
+                    </linearGradient>
+                    <linearGradient id="lc-hybrid-line" x1="0" y1="0" x2="1" y2="0">
+                      <stop offset="0%" stopColor="#c6b4ff"/>
+                      <stop offset="100%" stopColor="#8e75ed"/>
+                    </linearGradient>
+                    <filter id="lc-hybrid-glow" x="-100%" y="-100%" width="300%" height="300%">
+                      <feGaussianBlur stdDeviation="4" result="blur"/>
+                      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+                    </filter>
+                  </defs>
+                  {[chartTop, (chartTop + chartBottom) / 2, chartBottom].map((y) => (
+                    <line key={y} x1={chartLeft} y1={y} x2={chartRight} y2={y} className="lc-chart-gridline"/>
+                  ))}
+                  {chartPoints.length > 0 && <path d={areaPath} fill="url(#lc-hybrid-area)"/>}
+                  {chartPoints.map((point) => {
+                    const barWidth = Math.min(16, chartStep * 0.48);
+                    const barHeight = point.count
+                      ? Math.max(5, (point.count / maxDailySubmissions) * (chartBottom - chartTop))
+                      : 2;
+                    return (
+                      <g key={point.key}>
+                        <title>{`${point.day} ${monthLabel()}: ${point.count} submissions`}</title>
+                        <rect
+                          x={point.x - barWidth / 2}
+                          y={chartBottom - barHeight}
+                          width={barWidth}
+                          height={barHeight}
+                          rx={barWidth / 2}
+                          fill={point.count ? 'url(#lc-hybrid-bars)' : '#34384d'}
+                          opacity={point.count ? .92 : .8}
+                        />
+                      </g>
+                    );
+                  })}
+                  {chartPoints.length > 1 && <path d={trendPath} className="lc-chart-trend"/>}
+                  {chartPoints.filter((point) => point.count > 0).map((point) => (
+                    <circle key={point.key} cx={point.x} cy={point.y} r="4.2" className="lc-chart-point">
+                      <title>{`${point.day} ${monthLabel()}: ${point.count} submissions`}</title>
+                    </circle>
+                  ))}
+                  <line x1={chartLeft} y1={chartBottom + 9} x2={chartRight} y2={chartBottom + 9} className="lc-chart-baseline"/>
+                  {chartPoints.filter((point) => point.day === 1 || point.day % 5 === 0 || point.day === monthActivity.length).map((point) => (
+                    <text key={point.key} x={point.x} y="205" textAnchor="middle" className="lc-chart-day-label">{point.day}</text>
+                  ))}
+                </svg>
+                <div className="lc-chart-legend"><span><i className="lc-legend-bar"/> Daily submissions</span><span><i className="lc-legend-line"/> Activity trend</span><span className="lc-chart-hover-hint">Hover over a day for its count</span></div>
+              </div>
+            ) : <span className="lc-empty-tags">Calendar data is not in this saved snapshot. Select Refresh now to fetch it.</span>}
+            {historicalCalendar && <p className="lc-monthly-caption">
+              Returned calendar: {number(historicalCalendar.totalSubmissions)} submissions across {number(historicalCalendar.activeDates)} active dates ({historicalCalendar.range})
+            </p>}
           </div>
           <div className="lc-remote-footer">
             <span><CheckCircle2 size={13}/> Saved {formatTimestamp(stats.lastSynced)}{state.result?.snapshotSource === 'fresh' ? ' · just refreshed' : ' · local snapshot'}</span>
