@@ -1,7 +1,7 @@
 import { isTauri } from '@tauri-apps/api/core';
 import Database from '@tauri-apps/plugin-sql';
 import type {
-  AppSettings, AppState, LearningLog, LearningModule, LeetCodeEntry, ModuleStatus, ProblemCategory,
+  AppSettings, AppState, LearningLog, LearningModule, LearningSubtopic, LeetCodeEntry, ModuleStatus, ProblemCategory, ProblemStatus, RoadmapSubtopic,
 } from '../types';
 import { initialModules, initialSettings } from './seed';
 
@@ -10,24 +10,59 @@ let database: Database | null = null;
 let databasePromise: Promise<Database> | null = null;
 
 const CATEGORIES: ProblemCategory[] = ['DSA', 'Database / SQL', 'Shell', 'Other'];
+const PROBLEM_STATUSES: ProblemStatus[] = ['solved', 'attempted'];
+const MODULE_STATUSES: ModuleStatus[] = ['not_started', 'in_progress', 'completed'];
 
 function normalizeProblem(entry: Partial<LeetCodeEntry>): LeetCodeEntry {
   const category = CATEGORIES.includes(entry.category as ProblemCategory)
     ? entry.category as ProblemCategory
     : 'DSA';
+  const solvedOn = entry.solvedOn ?? '';
   return {
     id: entry.id ?? '',
     title: entry.title ?? 'Untitled problem',
     slug: entry.slug ?? '',
     url: entry.url ?? '',
     difficulty: entry.difficulty ?? 'Medium',
-    solvedOn: entry.solvedOn ?? '',
+    solvedOn,
+    createdAt: Number.isFinite(entry.createdAt) && Number(entry.createdAt) > 0
+      ? Number(entry.createdAt)
+      : Date.parse(`${solvedOn}T12:00:00`) || 0,
+    status: PROBLEM_STATUSES.includes(entry.status as ProblemStatus) ? entry.status as ProblemStatus : 'solved',
     notes: entry.notes ?? '',
     category,
     topics: Array.isArray(entry.topics) ? entry.topics.filter((topic): topic is string => typeof topic === 'string') : [],
     language: typeof entry.language === 'string' ? entry.language : '',
     questionFrontendId: typeof entry.questionFrontendId === 'string' ? entry.questionFrontendId : null,
     isPaidOnly: Boolean(entry.isPaidOnly),
+  };
+}
+
+function normalizeModule(module: LearningModule): LearningModule {
+  return {
+    ...module,
+    subtopics: Array.isArray(module.subtopics)
+      ? module.subtopics.filter((item) => item && typeof item.id === 'string' && typeof item.title === 'string')
+      : [],
+    resources: Array.isArray(module.resources)
+      ? module.resources.filter((item): item is string => typeof item === 'string')
+      : [],
+  };
+}
+
+function normalizeLog(log: Partial<LearningLog>): LearningLog {
+  const logDate = log.logDate ?? '';
+  return {
+    id: log.id ?? '',
+    moduleId: log.moduleId ?? '',
+    topic: log.topic ?? '',
+    activityType: log.activityType ?? 'Learned',
+    minutes: Math.max(1, Number(log.minutes) || 1),
+    logDate,
+    createdAt: Number.isFinite(log.createdAt) && Number(log.createdAt) > 0
+      ? Number(log.createdAt)
+      : Date.parse(`${logDate}T12:00:00`) || 0,
+    notes: log.notes ?? '',
   };
 }
 
@@ -38,15 +73,15 @@ function readLocal(): AppState {
       const parsed = JSON.parse(raw) as AppState;
       return {
         problems: (parsed.problems ?? []).map((entry) => normalizeProblem(entry)),
-        modules: parsed.modules?.length ? parsed.modules : initialModules,
-        logs: parsed.logs ?? [],
+        modules: (parsed.modules?.length ? parsed.modules : initialModules).map(normalizeModule),
+        logs: (parsed.logs ?? []).map(normalizeLog),
         settings: { ...initialSettings, ...(parsed.settings ?? {}) },
       };
     } catch {
-      localStorage.removeItem(STORAGE_KEY);
+      throw new Error('Momentum local data could not be read. It was left untouched; import a backup to recover.');
     }
   }
-  const fresh: AppState = { problems: [], modules: initialModules, logs: [], settings: initialSettings };
+  const fresh: AppState = { problems: [], modules: initialModules.map(normalizeModule), logs: [], settings: initialSettings };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
   return fresh;
 }
@@ -65,43 +100,71 @@ async function getDatabase(): Promise<Database> {
         question_frontend_id TEXT,
         is_paid_only INTEGER NOT NULL DEFAULT 0,
         logged_at INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'solved',
         UNIQUE(slug, solved_on)
       )`);
 
-      // Upgrade existing databases in place. Existing manually logged questions
-      // remain DSA entries so they continue counting toward the original target.
-      const columns = await db.select<{ name: string }[]>('PRAGMA table_info(leetcode_entries)');
-      const existingColumns = new Set(columns.map((column) => column.name));
-      const migrations: Array<[string, string]> = [
+      const problemColumns = await db.select<{ name: string }[]>('PRAGMA table_info(leetcode_entries)');
+      const existingProblemColumns = new Set(problemColumns.map((column) => column.name));
+      const problemMigrations: Array<[string, string]> = [
         ['category', "TEXT NOT NULL DEFAULT 'DSA'"],
         ['topics_json', "TEXT NOT NULL DEFAULT '[]'"],
         ['language', "TEXT NOT NULL DEFAULT ''"],
         ['question_frontend_id', 'TEXT'],
         ['is_paid_only', 'INTEGER NOT NULL DEFAULT 0'],
         ['logged_at', 'INTEGER NOT NULL DEFAULT 0'],
+        ['created_at', 'INTEGER NOT NULL DEFAULT 0'],
+        ['status', "TEXT NOT NULL DEFAULT 'solved'"],
       ];
-      for (const [name, definition] of migrations) {
-        if (!existingColumns.has(name)) {
+      for (const [name, definition] of problemMigrations) {
+        if (!existingProblemColumns.has(name)) {
           await db.execute(`ALTER TABLE leetcode_entries ADD COLUMN ${name} ${definition}`);
         }
       }
+      await db.execute(`UPDATE leetcode_entries
+        SET created_at = CASE
+          WHEN logged_at > 0 THEN logged_at
+          ELSE COALESCE(CAST(strftime('%s', solved_on) AS INTEGER) * 1000, 0)
+        END
+        WHERE created_at = 0`);
 
       await db.execute(`CREATE TABLE IF NOT EXISTS learning_modules (
         id TEXT PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL,
-        status TEXT NOT NULL, position INTEGER NOT NULL
+        status TEXT NOT NULL, position INTEGER NOT NULL,
+        subtopics_json TEXT NOT NULL DEFAULT '[]',
+        resources_json TEXT NOT NULL DEFAULT '[]'
       )`);
+      const moduleColumns = await db.select<{ name: string }[]>('PRAGMA table_info(learning_modules)');
+      const existingModuleColumns = new Set(moduleColumns.map((column) => column.name));
+      if (!existingModuleColumns.has('subtopics_json')) {
+        await db.execute("ALTER TABLE learning_modules ADD COLUMN subtopics_json TEXT NOT NULL DEFAULT '[]'");
+      }
+      if (!existingModuleColumns.has('resources_json')) {
+        await db.execute("ALTER TABLE learning_modules ADD COLUMN resources_json TEXT NOT NULL DEFAULT '[]'");
+      }
+
       await db.execute(`CREATE TABLE IF NOT EXISTS learning_logs (
         id TEXT PRIMARY KEY, module_id TEXT NOT NULL, topic TEXT NOT NULL, activity_type TEXT NOT NULL,
-        minutes INTEGER NOT NULL, log_date TEXT NOT NULL, notes TEXT DEFAULT ''
+        minutes INTEGER NOT NULL, log_date TEXT NOT NULL, notes TEXT DEFAULT '',
+        created_at INTEGER NOT NULL DEFAULT 0
       )`);
-      await db.execute('CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+      const logColumns = await db.select<{ name: string }[]>('PRAGMA table_info(learning_logs)');
+      const existingLogColumns = new Set(logColumns.map((column) => column.name));
+      if (!existingLogColumns.has('created_at')) {
+        await db.execute('ALTER TABLE learning_logs ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0');
+      }
+      await db.execute(`UPDATE learning_logs
+        SET created_at = COALESCE(CAST(strftime('%s', log_date) AS INTEGER) * 1000, 0)
+        WHERE created_at = 0`);
 
-      const existingModules = await db.select<LearningModule[]>('SELECT * FROM learning_modules ORDER BY position');
+      await db.execute('CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+      const existingModules = await db.select<{ id: string }[]>('SELECT id FROM learning_modules');
       if (!existingModules.length) {
-        for (const module of initialModules) {
+        for (const module of initialModules.map(normalizeModule)) {
           await db.execute(
-            'INSERT INTO learning_modules (id,title,category,description,status,position) VALUES (?,?,?,?,?,?)',
-            [module.id, module.title, module.category, module.description, module.status, module.position],
+            'INSERT INTO learning_modules (id,title,category,description,status,position,subtopics_json,resources_json) VALUES (?,?,?,?,?,?,?,?)',
+            [module.id, module.title, module.category, module.description, module.status, module.position, JSON.stringify(module.subtopics ?? []), JSON.stringify(module.resources ?? [])],
           );
         }
       }
@@ -111,42 +174,103 @@ async function getDatabase(): Promise<Database> {
           await db.execute('INSERT OR IGNORE INTO app_settings (key,value) VALUES (?,?)', [key, String(value)]);
         }
       }
-      database = db;
       return db;
-    })();
+    })().catch((error) => {
+      databasePromise = null;
+      throw error;
+    });
   }
-  return databasePromise;
+  database = await databasePromise;
+  return database;
 }
 
-function parseTopics(value: unknown): string[] {
-  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === 'string');
+function parseJsonArray<T>(value: unknown): T[] {
+  if (Array.isArray(value)) return value as T[];
   if (typeof value !== 'string') return [];
   try {
     const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+    return Array.isArray(parsed) ? parsed as T[] : [];
   } catch {
     return [];
   }
 }
 
+export function validateAppState(input: unknown): AppState {
+  if (!input || typeof input !== 'object') throw new Error('Backup must contain a JSON object.');
+  const candidate = input as Partial<AppState>;
+  if (!Array.isArray(candidate.problems) || !Array.isArray(candidate.modules) || !Array.isArray(candidate.logs) || !candidate.settings || typeof candidate.settings !== 'object') {
+    throw new Error('Backup is missing problems, modules, logs or settings.');
+  }
+  const ids = new Set<string>();
+  for (const problem of candidate.problems) {
+    if (!problem || typeof problem.id !== 'string' || !problem.id || typeof problem.title !== 'string' || !problem.title.trim() || typeof problem.slug !== 'string' || !problem.slug || typeof problem.solvedOn !== 'string') {
+      throw new Error('Backup contains an invalid problem record.');
+    }
+    if (ids.has(`problem:${problem.id}`)) throw new Error('Backup contains duplicate problem IDs.');
+    ids.add(`problem:${problem.id}`);
+    if (!CATEGORIES.includes(problem.category) || !['Easy', 'Medium', 'Hard'].includes(problem.difficulty)) {
+      throw new Error(`Problem "${problem.title}" has an invalid category or difficulty.`);
+    }
+  }
+  for (const module of candidate.modules) {
+    if (!module || typeof module.id !== 'string' || !module.id || typeof module.title !== 'string' || !module.title.trim() || !MODULE_STATUSES.includes(module.status)) {
+      throw new Error('Backup contains an invalid roadmap module.');
+    }
+    if (ids.has(`module:${module.id}`)) throw new Error('Backup contains duplicate module IDs.');
+    ids.add(`module:${module.id}`);
+  }
+  for (const log of candidate.logs) {
+    if (!log || typeof log.id !== 'string' || !log.id || typeof log.moduleId !== 'string' || typeof log.topic !== 'string' || !log.topic.trim() || typeof log.logDate !== 'string' || !Number.isFinite(Number(log.minutes)) || Number(log.minutes) <= 0) {
+      throw new Error('Backup contains an invalid learning log.');
+    }
+    if (ids.has(`log:${log.id}`)) throw new Error('Backup contains duplicate learning-log IDs.');
+    ids.add(`log:${log.id}`);
+  }
+  const settings = candidate.settings as AppSettings;
+  if (typeof settings.leetcodeProfile !== 'string' || !Number.isInteger(Number(settings.dailyTarget)) || Number(settings.dailyTarget) < 1 || Number(settings.dailyTarget) > 20 || typeof settings.trackingStart !== 'string') {
+    throw new Error('Backup contains invalid settings.');
+  }
+  return {
+    problems: candidate.problems.map((entry) => normalizeProblem(entry)),
+    modules: candidate.modules.map((entry) => normalizeModule(entry)),
+    logs: candidate.logs.map((entry) => normalizeLog(entry)),
+    settings: {
+      leetcodeProfile: settings.leetcodeProfile,
+      dailyTarget: Number(settings.dailyTarget),
+      trackingStart: settings.trackingStart,
+    },
+  };
+}
+
 export async function loadState(): Promise<AppState> {
   if (!isTauri()) return readLocal();
   const db = await getDatabase();
-  const [problemRows, modules, logs, settingRows] = await Promise.all([
-    db.select<Array<LeetCodeEntry & { topicsJson: string }>>(
+  const [problemRows, moduleRows, logRows, settingRows] = await Promise.all([
+    db.select<Array<LeetCodeEntry & { topicsJson: string; isPaidOnly: number }>>(
       `SELECT id,title,slug,url,difficulty,solved_on AS solvedOn,notes,
         category,topics_json AS topicsJson,language,
-        question_frontend_id AS questionFrontendId,is_paid_only AS isPaidOnly
-       FROM leetcode_entries ORDER BY logged_at DESC, solved_on DESC, rowid DESC`,
+        question_frontend_id AS questionFrontendId,is_paid_only AS isPaidOnly,
+        created_at AS createdAt,status
+       FROM leetcode_entries ORDER BY created_at DESC, solved_on DESC, rowid DESC`,
     ),
-    db.select<LearningModule[]>('SELECT * FROM learning_modules ORDER BY position'),
-    db.select<LearningLog[]>('SELECT id,module_id AS moduleId,topic,activity_type AS activityType,minutes,log_date AS logDate,notes FROM learning_logs ORDER BY log_date DESC'),
+    db.select<Array<LearningModule & { subtopicsJson: string; resourcesJson: string }>>(
+      'SELECT id,title,category,description,status,position,subtopics_json AS subtopicsJson,resources_json AS resourcesJson FROM learning_modules ORDER BY position',
+    ),
+    db.select<Array<LearningLog & { createdAt: number }>>(
+      'SELECT id,module_id AS moduleId,topic,activity_type AS activityType,minutes,log_date AS logDate,notes,created_at AS createdAt FROM learning_logs ORDER BY created_at DESC, log_date DESC',
+    ),
     db.select<{ key: string; value: string }[]>('SELECT key,value FROM app_settings'),
   ]);
   const problems = problemRows.map((row) => {
     const { topicsJson, ...entry } = row;
-    return normalizeProblem({ ...entry, topics: parseTopics(topicsJson), isPaidOnly: Boolean(row.isPaidOnly) });
+    return normalizeProblem({ ...entry, isPaidOnly: Boolean(row.isPaidOnly) });
   });
+  const modules = moduleRows.map((row) => normalizeModule({
+    ...row,
+    subtopics: parseJsonArray<RoadmapSubtopic>(row.subtopicsJson),
+    resources: parseJsonArray<string>(row.resourcesJson),
+  }));
+  const logs = logRows.map((row) => normalizeLog(row));
   const stored = Object.fromEntries(settingRows.map((item) => [item.key, item.value]));
   return {
     problems,
@@ -165,6 +289,51 @@ function writeLocal(mutator: (state: AppState) => AppState): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
 }
 
+async function withImportTransaction(db: Database, state: AppState): Promise<void> {
+  await db.execute('BEGIN IMMEDIATE TRANSACTION');
+  try {
+    await db.execute('DELETE FROM leetcode_entries');
+    await db.execute('DELETE FROM learning_logs');
+    await db.execute('DELETE FROM learning_modules');
+    await db.execute('DELETE FROM app_settings');
+    for (const item of state.modules) {
+      await db.execute(
+        'INSERT INTO learning_modules (id,title,category,description,status,position,subtopics_json,resources_json) VALUES (?,?,?,?,?,?,?,?)',
+        [item.id,item.title,item.category,item.description,item.status,item.position,JSON.stringify(item.subtopics ?? []),JSON.stringify(item.resources ?? [])],
+      );
+    }
+    for (const item of state.problems) {
+      await insertProblem(db, item);
+    }
+    for (const item of state.logs) {
+      await insertLearningLog(db, item);
+    }
+    for (const [key,value] of Object.entries(state.settings)) {
+      await db.execute('INSERT INTO app_settings (key,value) VALUES (?,?)', [key,String(value)]);
+    }
+    await db.execute('COMMIT');
+  } catch (error) {
+    try { await db.execute('ROLLBACK'); } catch { /* Preserve the original import error. */ }
+    throw error;
+  }
+}
+
+async function insertProblem(db: Database, entry: LeetCodeEntry): Promise<void> {
+  await db.execute(
+    `INSERT INTO leetcode_entries
+     (id,title,slug,url,difficulty,solved_on,notes,category,topics_json,language,question_frontend_id,is_paid_only,logged_at,created_at,status)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [entry.id,entry.title,entry.slug,entry.url,entry.difficulty,entry.solvedOn,entry.notes,entry.category,JSON.stringify(entry.topics),entry.language,entry.questionFrontendId,entry.isPaidOnly ? 1 : 0,entry.createdAt,entry.createdAt,entry.status],
+  );
+}
+
+async function insertLearningLog(db: Database, log: LearningLog): Promise<void> {
+  await db.execute(
+    'INSERT INTO learning_logs (id,module_id,topic,activity_type,minutes,log_date,notes,created_at) VALUES (?,?,?,?,?,?,?,?)',
+    [log.id,log.moduleId,log.topic,log.activityType,log.minutes,log.logDate,log.notes,log.createdAt],
+  );
+}
+
 export async function addProblem(rawEntry: LeetCodeEntry): Promise<void> {
   const entry = normalizeProblem(rawEntry);
   if (!isTauri()) {
@@ -176,19 +345,31 @@ export async function addProblem(rawEntry: LeetCodeEntry): Promise<void> {
     return;
   }
   const db = await getDatabase();
+  try { await insertProblem(db, entry); }
+  catch (error) {
+    throw new Error(String(error).toLowerCase().includes('unique') ? 'That problem is already logged for this date.' : 'Could not save this LeetCode entry.');
+  }
+}
+
+export async function updateProblem(entry: LeetCodeEntry): Promise<void> {
+  const normalized = normalizeProblem(entry);
+  if (!isTauri()) {
+    writeLocal((state) => {
+      const duplicate = state.problems.some((item) => item.id !== normalized.id && item.slug === normalized.slug && item.solvedOn === normalized.solvedOn);
+      if (duplicate) throw new Error('That problem is already logged for this date.');
+      return { ...state, problems: state.problems.map((item) => item.id === normalized.id ? normalized : item) };
+    });
+    return;
+  }
+  const db = await getDatabase();
   try {
     await db.execute(
-      `INSERT INTO leetcode_entries
-       (id,title,slug,url,difficulty,solved_on,notes,category,topics_json,language,question_frontend_id,is_paid_only,logged_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      [
-        entry.id, entry.title, entry.slug, entry.url, entry.difficulty, entry.solvedOn, entry.notes,
-        entry.category, JSON.stringify(entry.topics), entry.language, entry.questionFrontendId, entry.isPaidOnly ? 1 : 0,
-        Date.now(),
-      ],
+      `UPDATE leetcode_entries SET title=?,slug=?,url=?,difficulty=?,solved_on=?,notes=?,category=?,
+       topics_json=?,language=?,question_frontend_id=?,is_paid_only=?,created_at=?,status=? WHERE id=?`,
+      [normalized.title,normalized.slug,normalized.url,normalized.difficulty,normalized.solvedOn,normalized.notes,normalized.category,JSON.stringify(normalized.topics),normalized.language,normalized.questionFrontendId,normalized.isPaidOnly ? 1 : 0,normalized.createdAt,normalized.status,normalized.id],
     );
   } catch (error) {
-    throw new Error(String(error).toLowerCase().includes('unique') ? 'That problem is already logged for this date.' : 'Could not save this LeetCode entry.');
+    throw new Error(String(error).toLowerCase().includes('unique') ? 'That problem is already logged for this date.' : 'Could not update this LeetCode entry.');
   }
 }
 
@@ -198,12 +379,23 @@ export async function deleteProblem(id: string): Promise<void> {
   await db.execute('DELETE FROM leetcode_entries WHERE id = ?', [id]);
 }
 
-export async function addLearningLog(log: LearningLog): Promise<void> {
+export async function addLearningLog(rawLog: LearningLog): Promise<void> {
+  const log = normalizeLog(rawLog);
   if (!isTauri()) { writeLocal((state) => ({ ...state, logs: [log, ...state.logs] })); return; }
   const db = await getDatabase();
+  await insertLearningLog(db, log);
+}
+
+export async function updateLearningLog(rawLog: LearningLog): Promise<void> {
+  const log = normalizeLog(rawLog);
+  if (!isTauri()) {
+    writeLocal((state) => ({ ...state, logs: state.logs.map((item) => item.id === log.id ? log : item) }));
+    return;
+  }
+  const db = await getDatabase();
   await db.execute(
-    'INSERT INTO learning_logs (id,module_id,topic,activity_type,minutes,log_date,notes) VALUES (?,?,?,?,?,?,?)',
-    [log.id, log.moduleId, log.topic, log.activityType, log.minutes, log.logDate, log.notes],
+    'UPDATE learning_logs SET module_id=?,topic=?,activity_type=?,minutes=?,log_date=?,notes=?,created_at=? WHERE id=?',
+    [log.moduleId,log.topic,log.activityType,log.minutes,log.logDate,log.notes,log.createdAt,log.id],
   );
 }
 
@@ -219,11 +411,27 @@ export async function updateModuleStatus(id: string, status: ModuleStatus): Prom
   await db.execute('UPDATE learning_modules SET status = ? WHERE id = ?', [status, id]);
 }
 
+export async function updateModuleSubtopics(id: string, subtopics: RoadmapSubtopic[]): Promise<void> {
+  if (!isTauri()) {
+    writeLocal((state) => ({ ...state, modules: state.modules.map((item) => item.id === id ? { ...item, subtopics } : item) }));
+    return;
+  }
+  const db = await getDatabase();
+  await db.execute('UPDATE learning_modules SET subtopics_json = ? WHERE id = ?', [JSON.stringify(subtopics), id]);
+}
+
 export async function saveSettings(settings: AppSettings): Promise<void> {
   if (!isTauri()) { writeLocal((state) => ({ ...state, settings })); return; }
   const db = await getDatabase();
-  for (const [key, value] of Object.entries(settings)) {
-    await db.execute('INSERT OR REPLACE INTO app_settings (key,value) VALUES (?,?)', [key, String(value)]);
+  await db.execute('BEGIN IMMEDIATE TRANSACTION');
+  try {
+    for (const [key, value] of Object.entries(settings)) {
+      await db.execute('INSERT OR REPLACE INTO app_settings (key,value) VALUES (?,?)', [key, String(value)]);
+    }
+    await db.execute('COMMIT');
+  } catch (error) {
+    try { await db.execute('ROLLBACK'); } catch { /* Keep original error. */ }
+    throw error;
   }
 }
 
@@ -231,26 +439,12 @@ export async function exportState(): Promise<AppState> {
   return loadState();
 }
 
-export async function importState(state: AppState): Promise<void> {
-  const normalizedProblems = (state.problems ?? []).map((entry) => normalizeProblem(entry));
+export async function importState(input: unknown): Promise<void> {
+  const state = validateAppState(input);
   if (!isTauri()) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, problems: normalizedProblems }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     return;
   }
   const db = await getDatabase();
-  await db.execute('DELETE FROM leetcode_entries');
-  await db.execute('DELETE FROM learning_logs');
-  await db.execute('DELETE FROM learning_modules');
-  await db.execute('DELETE FROM app_settings');
-  for (const item of state.modules) await db.execute('INSERT INTO learning_modules (id,title,category,description,status,position) VALUES (?,?,?,?,?,?)', [item.id,item.title,item.category,item.description,item.status,item.position]);
-  for (const [index, item] of normalizedProblems.entries()) {
-    await db.execute(
-      `INSERT INTO leetcode_entries
-       (id,title,slug,url,difficulty,solved_on,notes,category,topics_json,language,question_frontend_id,is_paid_only,logged_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      [item.id,item.title,item.slug,item.url,item.difficulty,item.solvedOn,item.notes,item.category,JSON.stringify(item.topics),item.language,item.questionFrontendId,item.isPaidOnly ? 1 : 0,Date.now() - index],
-    );
-  }
-  for (const item of state.logs) await db.execute('INSERT INTO learning_logs (id,module_id,topic,activity_type,minutes,log_date,notes) VALUES (?,?,?,?,?,?,?)', [item.id,item.moduleId,item.topic,item.activityType,item.minutes,item.logDate,item.notes]);
-  for (const [key,value] of Object.entries(state.settings)) await db.execute('INSERT INTO app_settings (key,value) VALUES (?,?)', [key,String(value)]);
+  await withImportTransaction(db, state);
 }
