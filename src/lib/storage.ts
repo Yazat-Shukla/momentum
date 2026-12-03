@@ -159,13 +159,23 @@ async function getDatabase(): Promise<Database> {
         WHERE created_at = 0`);
 
       await db.execute('CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
-      const existingModules = await db.select<{ id: string }[]>('SELECT id FROM learning_modules');
-      if (!existingModules.length) {
-        for (const module of initialModules.map(normalizeModule)) {
+      const existingModules = await db.select<{ id: string; subtopicsJson: string; resourcesJson: string }[]>(
+        'SELECT id,subtopics_json AS subtopicsJson,resources_json AS resourcesJson FROM learning_modules',
+      );
+      const existingModuleMap = new Map(existingModules.map((item) => [item.id, item]));
+      for (const module of initialModules.map(normalizeModule)) {
+        const existing = existingModuleMap.get(module.id);
+        if (!existing) {
           await db.execute(
-            'INSERT INTO learning_modules (id,title,category,description,status,position,subtopics_json,resources_json) VALUES (?,?,?,?,?,?,?,?)',
+            'INSERT OR IGNORE INTO learning_modules (id,title,category,description,status,position,subtopics_json,resources_json) VALUES (?,?,?,?,?,?,?,?)',
             [module.id, module.title, module.category, module.description, module.status, module.position, JSON.stringify(module.subtopics ?? []), JSON.stringify(module.resources ?? [])],
           );
+          continue;
+        }
+        // One-time upgrade: supply starter milestones only for existing modules
+        // whose new subtopic field is still empty. Never overwrite user progress.
+        if (parseJsonArray<RoadmapSubtopic>(existing.subtopicsJson).length === 0 && (module.subtopics ?? []).length > 0) {
+          await db.execute('UPDATE learning_modules SET subtopics_json = ? WHERE id = ?', [JSON.stringify(module.subtopics), module.id]);
         }
       }
       const existingSettings = await db.select<{ key: string; value: string }[]>('SELECT key,value FROM app_settings');
