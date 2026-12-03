@@ -1,7 +1,7 @@
 import { isTauri } from '@tauri-apps/api/core';
 import Database from '@tauri-apps/plugin-sql';
 import type {
-  AppSettings, AppState, LearningLog, LearningModule, LearningSubtopic, LeetCodeEntry, ModuleStatus, ProblemCategory, ProblemStatus, RoadmapSubtopic,
+  AppSettings, AppState, LearningLog, LearningModule, LeetCodeEntry, ModuleStatus, ProblemCategory, ProblemStatus, RoadmapSubtopic,
 } from '../types';
 import { initialModules, initialSettings } from './seed';
 
@@ -208,7 +208,7 @@ export function validateAppState(input: unknown): AppState {
     }
     if (ids.has(`problem:${problem.id}`)) throw new Error('Backup contains duplicate problem IDs.');
     ids.add(`problem:${problem.id}`);
-    if (!CATEGORIES.includes(problem.category) || !['Easy', 'Medium', 'Hard'].includes(problem.difficulty)) {
+    if ((problem.category !== undefined && !CATEGORIES.includes(problem.category)) || !['Easy', 'Medium', 'Hard'].includes(problem.difficulty)) {
       throw new Error(`Problem "${problem.title}" has an invalid category or difficulty.`);
     }
   }
