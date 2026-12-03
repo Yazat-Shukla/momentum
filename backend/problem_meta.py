@@ -6,6 +6,7 @@ may be unavailable on some networks (for example, if a request is blocked).
 
 import asyncio
 import re
+from functools import lru_cache
 
 import requests
 
@@ -54,6 +55,7 @@ def extract_slug(value: str) -> str:
     return slug
 
 
+@lru_cache(maxsize=256)
 def _fetch(slug: str) -> dict:
     try:
         response = requests.post(
