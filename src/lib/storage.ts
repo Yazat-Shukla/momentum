@@ -159,6 +159,55 @@ async function getDatabase(): Promise<Database> {
         WHERE created_at = 0`);
 
       await db.execute('CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+
+      // Stage imports outside the live tables. A single SQLite trigger swaps all
+      // tables in one statement, so SQLite guarantees an atomic restore even
+      // though the frontend SQL plugin exposes individual execute calls.
+      await db.execute(`CREATE TABLE IF NOT EXISTS import_stage_problems (
+        id TEXT PRIMARY KEY, title TEXT NOT NULL, slug TEXT NOT NULL, url TEXT NOT NULL,
+        difficulty TEXT NOT NULL, solved_on TEXT NOT NULL, notes TEXT DEFAULT '',
+        category TEXT NOT NULL, topics_json TEXT NOT NULL, language TEXT NOT NULL,
+        question_frontend_id TEXT, is_paid_only INTEGER NOT NULL, logged_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL, status TEXT NOT NULL
+      )`);
+      await db.execute(`CREATE TABLE IF NOT EXISTS import_stage_modules (
+        id TEXT PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL,
+        status TEXT NOT NULL, position INTEGER NOT NULL, subtopics_json TEXT NOT NULL, resources_json TEXT NOT NULL
+      )`);
+      await db.execute(`CREATE TABLE IF NOT EXISTS import_stage_logs (
+        id TEXT PRIMARY KEY, module_id TEXT NOT NULL, topic TEXT NOT NULL, activity_type TEXT NOT NULL,
+        minutes INTEGER NOT NULL, log_date TEXT NOT NULL, notes TEXT DEFAULT '', created_at INTEGER NOT NULL
+      )`);
+      await db.execute('CREATE TABLE IF NOT EXISTS import_stage_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+      await db.execute('CREATE TABLE IF NOT EXISTS import_stage_commit (id INTEGER PRIMARY KEY)');
+      await db.execute(`CREATE TRIGGER IF NOT EXISTS apply_momentum_import
+        AFTER INSERT ON import_stage_commit
+        BEGIN
+          DELETE FROM leetcode_entries;
+          DELETE FROM learning_logs;
+          DELETE FROM learning_modules;
+          DELETE FROM app_settings;
+          INSERT INTO leetcode_entries
+            (id,title,slug,url,difficulty,solved_on,notes,category,topics_json,language,question_frontend_id,is_paid_only,logged_at,created_at,status)
+            SELECT id,title,slug,url,difficulty,solved_on,notes,category,topics_json,language,question_frontend_id,is_paid_only,logged_at,created_at,status
+            FROM import_stage_problems;
+          INSERT INTO learning_modules
+            (id,title,category,description,status,position,subtopics_json,resources_json)
+            SELECT id,title,category,description,status,position,subtopics_json,resources_json
+            FROM import_stage_modules;
+          INSERT INTO learning_logs
+            (id,module_id,topic,activity_type,minutes,log_date,notes,created_at)
+            SELECT id,module_id,topic,activity_type,minutes,log_date,notes,created_at
+            FROM import_stage_logs;
+          INSERT INTO app_settings (key,value)
+            SELECT key,value FROM import_stage_settings;
+          DELETE FROM import_stage_problems;
+          DELETE FROM import_stage_modules;
+          DELETE FROM import_stage_logs;
+          DELETE FROM import_stage_settings;
+          DELETE FROM import_stage_commit;
+        END
+      `);
       const existingModules = await db.select<{ id: string; subtopicsJson: string; resourcesJson: string }[]>(
         'SELECT id,subtopics_json AS subtopicsJson,resources_json AS resourcesJson FROM learning_modules',
       );
@@ -299,33 +348,42 @@ function writeLocal(mutator: (state: AppState) => AppState): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
 }
 
-async function withImportTransaction(db: Database, state: AppState): Promise<void> {
-  await db.execute('BEGIN IMMEDIATE TRANSACTION');
-  try {
-    await db.execute('DELETE FROM leetcode_entries');
-    await db.execute('DELETE FROM learning_logs');
-    await db.execute('DELETE FROM learning_modules');
-    await db.execute('DELETE FROM app_settings');
-    for (const item of state.modules) {
-      await db.execute(
-        'INSERT INTO learning_modules (id,title,category,description,status,position,subtopics_json,resources_json) VALUES (?,?,?,?,?,?,?,?)',
-        [item.id,item.title,item.category,item.description,item.status,item.position,JSON.stringify(item.subtopics ?? []),JSON.stringify(item.resources ?? [])],
-      );
-    }
-    for (const item of state.problems) {
-      await insertProblem(db, item);
-    }
-    for (const item of state.logs) {
-      await insertLearningLog(db, item);
-    }
-    for (const [key,value] of Object.entries(state.settings)) {
-      await db.execute('INSERT INTO app_settings (key,value) VALUES (?,?)', [key,String(value)]);
-    }
-    await db.execute('COMMIT');
-  } catch (error) {
-    try { await db.execute('ROLLBACK'); } catch { /* Preserve the original import error. */ }
-    throw error;
+async function applyImportAtomically(db: Database, state: AppState): Promise<void> {
+  // Remove stale staging records left by an interrupted import. Live tables
+  // remain untouched until the final trigger-fired INSERT below.
+  await db.execute('DELETE FROM import_stage_problems');
+  await db.execute('DELETE FROM import_stage_modules');
+  await db.execute('DELETE FROM import_stage_logs');
+  await db.execute('DELETE FROM import_stage_settings');
+  await db.execute('DELETE FROM import_stage_commit');
+
+  for (const item of state.problems) {
+    await db.execute(
+      `INSERT INTO import_stage_problems
+       (id,title,slug,url,difficulty,solved_on,notes,category,topics_json,language,question_frontend_id,is_paid_only,logged_at,created_at,status)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [item.id,item.title,item.slug,item.url,item.difficulty,item.solvedOn,item.notes,item.category,JSON.stringify(item.topics),item.language,item.questionFrontendId,item.isPaidOnly ? 1 : 0,item.createdAt,item.createdAt,item.status],
+    );
   }
+  for (const item of state.modules) {
+    await db.execute(
+      'INSERT INTO import_stage_modules (id,title,category,description,status,position,subtopics_json,resources_json) VALUES (?,?,?,?,?,?,?,?)',
+      [item.id,item.title,item.category,item.description,item.status,item.position,JSON.stringify(item.subtopics ?? []),JSON.stringify(item.resources ?? [])],
+    );
+  }
+  for (const item of state.logs) {
+    await db.execute(
+      'INSERT INTO import_stage_logs (id,module_id,topic,activity_type,minutes,log_date,notes,created_at) VALUES (?,?,?,?,?,?,?,?)',
+      [item.id,item.moduleId,item.topic,item.activityType,item.minutes,item.logDate,item.notes,item.createdAt],
+    );
+  }
+  for (const [key,value] of Object.entries(state.settings)) {
+    await db.execute('INSERT INTO import_stage_settings (key,value) VALUES (?,?)', [key,String(value)]);
+  }
+
+  // SQLite executes this INSERT and the complete trigger body atomically. If
+  // a constraint fails during replacement, the previous live tables survive.
+  await db.execute('INSERT INTO import_stage_commit (id) VALUES (1)');
 }
 
 async function insertProblem(db: Database, entry: LeetCodeEntry): Promise<void> {
@@ -456,5 +514,5 @@ export async function importState(input: unknown): Promise<void> {
     return;
   }
   const db = await getDatabase();
-  await withImportTransaction(db, state);
+  await applyImportAtomically(db, state);
 }
