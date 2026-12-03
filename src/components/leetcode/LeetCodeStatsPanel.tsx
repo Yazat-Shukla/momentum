@@ -32,32 +32,46 @@ type MonthActivityDay = { key: string; day: number; count: number };
 function activityForCurrentMonth(calendar: Record<string, number>, now = new Date()): MonthActivityDay[] {
   const year = now.getFullYear();
   const month = now.getMonth();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
   const counts = new Map<string, number>();
 
+  // LeetCode calendar keys are Unix seconds at midnight UTC. Always read them
+  // in UTC so the day never shifts with the computer's local timezone.
   for (const [timestamp, count] of Object.entries(calendar)) {
     const parsedTimestamp = Number(timestamp);
     if (!Number.isFinite(parsedTimestamp)) continue;
     const date = new Date(parsedTimestamp * 1000);
-    if (date.getFullYear() !== year || date.getMonth() !== month) continue;
-    const key = `${year}-${month + 1}-${date.getDate()}`;
-    counts.set(key, (counts.get(key) ?? 0) + count);
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month) continue;
+    const key = `${year}-${month + 1}-${date.getUTCDate()}`;
+    counts.set(key, (counts.get(key) ?? 0) + Number(count || 0));
   }
 
-  return Array.from({ length: now.getDate() }, (_, index) => {
+  // Render the entire month, filling omitted zero-activity days with 0.
+  return Array.from({ length: daysInMonth }, (_, index) => {
     const day = index + 1;
     const key = `${year}-${month + 1}-${day}`;
     return { key, day, count: counts.get(key) ?? 0 };
   });
 }
 
-function submissionsDuringLastYear(calendar: Record<string, number>, now = new Date()): number {
-  const cutoff = now.getTime() - 365 * 24 * 60 * 60 * 1000;
-  return Object.entries(calendar).reduce((total, [timestamp, count]) => {
-    const milliseconds = Number(timestamp) * 1000;
-    return Number.isFinite(milliseconds) && milliseconds >= cutoff && milliseconds <= now.getTime()
-      ? total + count
-      : total;
-  }, 0);
+function calendarSummary(calendar: Record<string, number>) {
+  const entries = Object.entries(calendar)
+    .map(([timestamp, count]) => ({ timestamp: Number(timestamp), count: Number(count || 0) }))
+    .filter((entry) => Number.isFinite(entry.timestamp))
+    .sort((a, b) => a.timestamp - b.timestamp);
+
+  const totalSubmissions = entries.reduce((total, entry) => total + entry.count, 0);
+  const first = entries.length ? new Date(entries[0].timestamp * 1000) : null;
+  const last = entries.length ? new Date(entries[entries.length - 1].timestamp * 1000) : null;
+  const formatUtcDate = (date: Date) => new Intl.DateTimeFormat('en-IN', {
+    day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+  }).format(date);
+
+  return {
+    totalSubmissions,
+    activeDates: entries.length,
+    range: first && last ? `${formatUtcDate(first)} – ${formatUtcDate(last)}` : 'No dates returned',
+  };
 }
 
 function monthLabel(date = new Date()): string {
@@ -123,7 +137,7 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
   const calendarAvailable = Object.keys(calendar).length > 0;
   const monthActivity = stats && calendarAvailable ? activityForCurrentMonth(calendar) : [];
   const currentMonthSubmissions = monthActivity.reduce((total, day) => total + day.count, 0);
-  const pastYearSubmissions = calendarAvailable ? submissionsDuringLastYear(calendar) : 0;
+  const historicalCalendar = calendarAvailable ? calendarSummary(calendar) : null;
   const maxDailySubmissions = Math.max(1, ...monthActivity.map((day) => day.count));
 
   return (
@@ -184,7 +198,9 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
                     ))}
                   </div>
                 ) : <span className="lc-empty-tags">Calendar data is not in this saved snapshot. Select Refresh now to fetch it.</span>}
-                {calendarAvailable && <p className="lc-monthly-caption">{number(pastYearSubmissions)} submissions in the past year · daily counts for the current month</p>}
+                {historicalCalendar && <p className="lc-monthly-caption">
+                  Returned calendar: {number(historicalCalendar.totalSubmissions)} submissions across {number(historicalCalendar.activeDates)} active dates ({historicalCalendar.range})
+                </p>}
               </div>
             </div>
             <div className="lc-topics-breakdown">
