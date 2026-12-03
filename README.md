@@ -9,7 +9,7 @@ A local-first desktop learning tracker focused on:
 
 ## Current LeetCode integration boundary
 
-The supplied profile URL (`https://leetcode.com/u/Yazat_Shukla/`) is saved as a quick link. This MVP does **not** scrape LeetCode or call its undocumented GraphQL endpoint. LeetCode's Terms of Service prohibit crawling, scraping, and spidering. Problems are logged locally after an Accepted verdict. A future sync should only be added if LeetCode provides an approved/documented method or an allowed export workflow.
+Momentum uses user-triggered requests to LeetCode's undocumented public GraphQL endpoint, using plain `requests` without browser cookies or authentication. The profile snapshot is fetched only when the user presses **Refresh now**, and problem metadata is fetched only when the user presses **Find details**. The endpoint is undocumented, may be blocked or changed, and is not guaranteed to remain available. Failures are surfaced in the UI; existing saved snapshots and manually logged entries are preserved. Daily Accepted-solve history remains local to Momentum.
 
 ## Requirements
 
@@ -51,7 +51,43 @@ npm run tauri dev
 
 The Tauri build stores the app database in the app data directory as `momentum.db` using SQLite. The frontend uses the same interface in browser preview mode and desktop mode.
 
-Build a distributable package:
+### One-click local install on Fedora
+
+From the repository root, run:
+
+```bash
+bash scripts/install-fedora.sh
+```
+
+The installer:
+- Builds the release Tauri executable without creating a system package.
+- Installs the executable under `~/.local/opt/momentum`.
+- Creates a dedicated Python virtual environment for the local FastAPI service and installs `backend/requirements.txt`.
+- Installs a launcher at `~/.local/bin/momentum` and a GNOME application entry at `~/.local/share/applications/momentum.desktop`.
+
+After installation, open the GNOME app grid, search for **Momentum**, and launch it. The launcher starts the API on `127.0.0.1:8000`, waits for its health endpoint, then opens the desktop app. The API is stopped when the app closes if this launcher started it. A lock prevents duplicate launches.
+
+The app's LeetCode API snapshot is stored under `~/.local/share/momentum`; runtime logs are under `~/.local/state/momentum`. The Tauri SQLite database remains in Tauri's application data directory. Opening Momentum does not automatically refresh LeetCode; use the in-app refresh button.
+
+To update the installed app after pulling new source changes, run the installer again:
+
+```bash
+bash scripts/install-fedora.sh
+```
+
+Uninstall the app while preserving local data:
+
+```bash
+bash scripts/uninstall-fedora.sh
+```
+
+To also remove the local API snapshot and logs:
+
+```bash
+bash scripts/uninstall-fedora.sh --remove-data
+```
+
+Build a distributable package instead of a per-user desktop install:
 
 ```bash
 npm run tauri build
