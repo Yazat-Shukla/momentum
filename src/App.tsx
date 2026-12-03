@@ -519,6 +519,7 @@ function RoadmapCard({ module, index, onStatusChange, onSubtopicsChange, onLog }
     <div className="roadmap-card-content">
       <div className="roadmap-card-top"><div><span className="roadmap-category">{module.category}</span><h3>{module.title}</h3></div><span className={`status-pill ${module.status}`}>{statusLabel}</span></div>
       <p>{module.description}</p>
+      {module.lastStudiedAt && <div className="roadmap-last-studied">Last studied {new Date(module.lastStudiedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</div>}
       {subtopics.length > 0 && <>
         <div className="roadmap-subtopic-progress"><span>{completed}/{subtopics.length} subtopics complete</span><strong>{percent}%</strong></div>
         <div className="progress-track"><div className="progress-fill green-fill" style={{ width: `${percent}%` }}/></div>
