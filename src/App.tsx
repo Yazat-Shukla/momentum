@@ -385,33 +385,98 @@ function TimelinePage({ data, selectedDate, setSelectedDate, onAddProblem, onAdd
   </>;
 }
 
-function SettingsPage({ data, onSave, onImport }: { data: AppState; onSave: (settings: AppState['settings']) => void; onImport: (state: AppState) => void }) {
+function SettingsPage({ data, onSave, onImport }: {
+  data: AppState;
+  onSave: (settings: AppState['settings']) => Promise<boolean>;
+  onImport: (state: AppState) => Promise<boolean>;
+}) {
   const [profile, setProfile] = useState(data.settings.leetcodeProfile);
   const [target, setTarget] = useState(String(data.settings.dailyTarget));
+  const [backupBusy, setBackupBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const handleExport = async () => {
-    const state = await exportState();
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+
+  const downloadJson = (fileName: string, payload: unknown) => {
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
-    const link = document.createElement('a'); link.href = url; link.download = `momentum-backup-${localDateKey()}.json`; link.click(); URL.revokeObjectURL(url);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  const handleImport = async (file?: File) => {
-    if (!file) return;
+
+  const handleExport = async () => {
     try {
-      const parsed = JSON.parse(await file.text()) as AppState;
-      if (!Array.isArray(parsed.problems) || !Array.isArray(parsed.modules) || !Array.isArray(parsed.logs) || !parsed.settings) throw new Error('This file is not a Momentum backup.');
-      onImport(parsed);
-    } catch (error) { window.alert(error instanceof Error ? error.message : 'Could not import backup.'); }
+      const state = await exportState();
+      downloadJson(`momentum-backup-${localDateKey()}.json`, {
+        schemaVersion: 2,
+        exportedAt: new Date().toISOString(),
+        appState: state,
+      });
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'Could not export backup.');
+    }
   };
+
+  const handleImport = async (file?: File) => {
+    if (!file || backupBusy) return;
+    setBackupBusy(true);
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      let statePayload: unknown = parsed;
+      if (parsed && typeof parsed === 'object' && 'schemaVersion' in parsed) {
+        const envelope = parsed as { schemaVersion?: unknown; appState?: unknown };
+        if (envelope.schemaVersion !== 2 || !envelope.appState) {
+          throw new Error('Unsupported Momentum backup version.');
+        }
+        statePayload = envelope.appState;
+      }
+
+      // Fully validate before exporting the recovery copy or changing storage.
+      const validated = validateAppState(statePayload);
+      const current = await exportState();
+      downloadJson(`momentum-recovery-before-import-${localDateKey()}.json`, {
+        schemaVersion: 2,
+        exportedAt: new Date().toISOString(),
+        appState: current,
+      });
+
+      const success = await onImport(validated);
+      if (!success) throw new Error('Import failed. Your existing data was retained.');
+      window.alert('Backup imported successfully. A recovery backup was downloaded before the import.');
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'Could not import backup.');
+    } finally {
+      setBackupBusy(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  };
+
   return <>
-    <PageTitle kicker="PREFERENCES" title="Settings" subtitle="Manage your profile link, daily target and local data backups."/>
-    <section className="panel settings-panel"><div className="settings-heading"><div className="settings-icon"><Link2 size={18}/></div><div><h2>LeetCode profile</h2><p>Saved as a quick reference in the LeetCode section.</p></div></div><label className="field-label">Public profile URL</label><input className="text-input" type="url" value={profile} onChange={(event) => setProfile(event.target.value)} placeholder="https://leetcode.com/u/username/"/><div className="field-hint">This app does not log in to LeetCode or scrape its website.</div>
-      <div className="settings-separator"/><div className="settings-heading"><div className="settings-icon purple-icon"><Target size={18}/></div><div><h2>Daily LeetCode target</h2><p>Number of unique problems you aim to solve each day.</p></div></div><div className="target-setting"><input className="number-input" type="number" min="1" max="20" value={target} onChange={(event) => setTarget(event.target.value)}/><span>problems per day</span></div>
-      <div className="settings-separator"/><div className="settings-heading"><div className="settings-icon green-icon"><CalendarDays size={18}/></div><div><h2>Tracking period</h2><p>New tracking starts from the day you created this workspace.</p></div></div><div className="tracking-start">{prettyDate(data.settings.trackingStart)}</div>
-      <button className="primary-button save-settings" onClick={() => onSave({ ...data.settings, leetcodeProfile: profile.trim(), dailyTarget: Math.max(1, Math.min(20, Number(target) || 3)) })}><Check size={16}/> Save settings</button>
+    <PageTitle kicker="PREFERENCES" title="Settings" subtitle="Manage your profile link, daily DSA target and local data backups."/>
+    <section className="panel settings-panel">
+      <div className="settings-heading"><div className="settings-icon"><Link2 size={18}/></div><div><h2>LeetCode profile</h2><p>Used for the public profile snapshot panel.</p></div></div>
+      <label className="field-label">Public profile URL</label>
+      <input className="text-input" type="url" value={profile} onChange={(event) => setProfile(event.target.value)} placeholder="https://leetcode.com/u/username/"/>
+      <div className="field-hint">Momentum does not log in to LeetCode. Profile data refreshes only when you press Refresh now.</div>
+      <div className="settings-separator"/>
+      <div className="settings-heading"><div className="settings-icon purple-icon"><Target size={18}/></div><div><h2>Daily DSA target</h2><p>Only accepted DSA problems count toward this goal. Attempts, SQL and Shell do not.</p></div></div>
+      <div className="target-setting"><input className="number-input" type="number" min="1" max="20" value={target} onChange={(event) => setTarget(event.target.value)}/><span>accepted DSA problems per day</span></div>
+      <div className="settings-separator"/>
+      <div className="settings-heading"><div className="settings-icon green-icon"><CalendarDays size={18}/></div><div><h2>Tracking period</h2><p>New tracking starts from the day you created this workspace.</p></div></div>
+      <div className="tracking-start">{prettyDate(data.settings.trackingStart)}</div>
+      <button className="primary-button save-settings" onClick={() => void onSave({ ...data.settings, leetcodeProfile: profile.trim(), dailyTarget: Math.max(1, Math.min(20, Number(target) || 3)) })}><Check size={16}/> Save settings</button>
     </section>
-    <section className="panel backup-panel"><div className="panel-heading"><div><span className="section-kicker">YOUR DATA</span><h2>Backup & restore</h2></div><span className="local-badge"><span/> Stored locally</span></div><p className="backup-copy">Your learning history stays on this device. Export a JSON backup periodically so you can move it to another machine or restore it later.</p><div className="backup-actions"><button className="secondary-button" onClick={handleExport}><FileDown size={16}/> Export backup</button><button className="secondary-button" onClick={() => fileRef.current?.click()}><RefreshCw size={16}/> Import backup</button><input ref={fileRef} hidden type="file" accept="application/json,.json" onChange={(event) => handleImport(event.target.files?.[0])}/></div></section>
-    <div className="note-strip"><Sparkles size={16}/><span>Local-first by design. No account, cloud sync or third-party analytics are configured in this MVP.</span></div>
+    <section className="panel backup-panel">
+      <div className="panel-heading"><div><span className="section-kicker">YOUR DATA</span><h2>Backup & restore</h2></div><span className="local-badge"><span/> Stored locally</span></div>
+      <p className="backup-copy">Backups are versioned and validated before import. Import creates a recovery copy first and replaces the current workspace inside a database transaction.</p>
+      <div className="backup-actions">
+        <button className="secondary-button" onClick={() => void handleExport()} disabled={backupBusy}><FileDown size={16}/> Export backup</button>
+        <button className="secondary-button" onClick={() => fileRef.current?.click()} disabled={backupBusy}><RefreshCw size={16}/>{backupBusy ? 'Importing…' : 'Import backup'}</button>
+        <input ref={fileRef} hidden type="file" accept="application/json,.json" onChange={(event) => void handleImport(event.target.files?.[0])}/>
+      </div>
+    </section>
+    <div className="note-strip"><Sparkles size={16}/><span>Local-first by design. Your records stay on this device unless you explicitly export them.</span></div>
   </>;
 }
 
@@ -466,18 +531,25 @@ function RoadmapCard({ module, index, onStatusChange, onSubtopicsChange, onLog }
   </article>;
 }
 
-function ProblemModal({ selectedDate, onClose, onSave }: { selectedDate: string; onClose: () => void; onSave: (form: ProblemFormValues) => void }) {
-  const [title, setTitle] = useState('');
-  const [url, setUrl] = useState('');
-  const [slug, setSlug] = useState('');
-  const [difficulty, setDifficulty] = useState<Difficulty>('Medium');
-  const [notes, setNotes] = useState('');
-  const [category, setCategory] = useState<ProblemCategory>('DSA');
-  const [topics, setTopics] = useState<string[]>([]);
-  const [language, setLanguage] = useState('');
-  const [questionFrontendId, setQuestionFrontendId] = useState<string | null>(null);
-  const [isPaidOnly, setIsPaidOnly] = useState(false);
+function ProblemModal({ selectedDate, initialEntry, onClose, onSave }: {
+  selectedDate: string;
+  initialEntry?: LeetCodeEntry;
+  onClose: () => void;
+  onSave: (form: ProblemFormValues) => Promise<boolean>;
+}) {
+  const [title, setTitle] = useState(initialEntry?.title ?? '');
+  const [url, setUrl] = useState(initialEntry?.url ?? '');
+  const [slug, setSlug] = useState(initialEntry?.slug ?? '');
+  const [difficulty, setDifficulty] = useState<Difficulty>(initialEntry?.difficulty ?? 'Medium');
+  const [notes, setNotes] = useState(initialEntry?.notes ?? '');
+  const [category, setCategory] = useState<ProblemCategory | ''>(initialEntry?.category ?? '');
+  const [topics, setTopics] = useState<string[]>(initialEntry?.topics ?? []);
+  const [language, setLanguage] = useState(initialEntry?.language ?? '');
+  const [questionFrontendId, setQuestionFrontendId] = useState<string | null>(initialEntry?.questionFrontendId ?? null);
+  const [isPaidOnly, setIsPaidOnly] = useState(initialEntry?.isPaidOnly ?? false);
+  const [status, setStatus] = useState<ProblemStatus>(initialEntry?.status ?? 'solved');
   const [lookupLoading, setLookupLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [lookupMessage, setLookupMessage] = useState('');
   const [lookupError, setLookupError] = useState(false);
 
@@ -508,21 +580,31 @@ function ProblemModal({ selectedDate, onClose, onSave }: { selectedDate: string;
     }
   };
 
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!title.trim()) return;
-    onSave({
-      title, url, slug: slug || slugFromTitle(title), difficulty, notes, category, topics, language,
-      questionFrontendId, isPaidOnly,
-    });
+    if (!category) {
+      setLookupMessage('Choose a category before saving. If Find Details is unavailable, classify it manually.');
+      setLookupError(true);
+      return;
+    }
+    setSaving(true);
+    try {
+      await onSave({
+        title, url, slug: slug || slugFromTitle(title), difficulty, notes,
+        category, topics, language, questionFrontendId, isPaidOnly, status,
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
-  return <Modal title="Log a solved problem" subtitle={`Record an Accepted question for ${prettyDate(selectedDate)}.`} onClose={onClose}>
-    <form onSubmit={submit} className="modal-form">
+  return <Modal title={initialEntry ? 'Edit problem' : 'Log a problem'} subtitle={`${status === 'solved' ? 'Accepted solve' : 'Attempted problem'} for ${prettyDate(selectedDate)}. Only solved DSA entries count toward the daily target.`} onClose={onClose}>
+    <form onSubmit={(event) => void submit(event)} className="modal-form">
       <label>Problem URL
         <span className="optional-label">Paste URL or slug, then find the details</span>
         <div className="problem-url-row">
-          <input autoFocus className="text-input" type="text" value={url} onChange={(event) => {
+          <input className="text-input" type="text" value={url} onChange={(event) => {
             setUrl(event.target.value);
             setTitle('');
             setDifficulty('Medium');
@@ -532,36 +614,68 @@ function ProblemModal({ selectedDate, onClose, onSave }: { selectedDate: string;
             setQuestionFrontendId(null);
             setTopics([]);
             setIsPaidOnly(false);
-            setCategory('DSA');
+            setCategory('');
             setLanguage('');
           }} placeholder="https://leetcode.com/problems/two-sum/"/>
-          <button type="button" className="secondary-button find-details-button" onClick={() => void findDetails()} disabled={lookupLoading}>
+          <button type="button" className="secondary-button find-details-button" onClick={() => void findDetails()} disabled={lookupLoading || saving}>
             {lookupLoading ? <RefreshCw className="spin" size={14}/> : <Search size={14}/>}
             {lookupLoading ? 'Finding…' : 'Find details'}
           </button>
         </div>
       </label>
       {lookupMessage && <div className={`problem-lookup-message ${lookupError ? 'error' : 'success'}`}>{lookupMessage}</div>}
-      <label>Problem title<input required className="text-input" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Two Sum"/></label>
+      <label>Problem title<input autoFocus={!initialEntry} required className="text-input" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Two Sum"/></label>
       <div className="form-two-col">
         <label>Difficulty<select className="text-input" value={difficulty} onChange={(event) => setDifficulty(event.target.value as Difficulty)}><option>Easy</option><option>Medium</option><option>Hard</option></select></label>
-        <label>Category<select className="text-input" value={category} onChange={(event) => setCategory(event.target.value as ProblemCategory)}><option>DSA</option><option>Database / SQL</option><option>Shell</option><option>Other</option></select></label>
+        <label>Category<select required className="text-input" value={category} onChange={(event) => setCategory(event.target.value as ProblemCategory | '')}><option value="" disabled>Select category</option><option>DSA</option><option>Database / SQL</option><option>Shell</option><option>Other</option></select></label>
+      </div>
+      <div className="form-two-col">
+        <label>Entry status<select className="text-input" value={status} onChange={(event) => setStatus(event.target.value as ProblemStatus)}><option value="solved">Solved / Accepted</option><option value="attempted">Attempted / Not accepted</option></select></label>
+        <label>Language used<select className="text-input" value={language} onChange={(event) => setLanguage(event.target.value)}>
+          <option value="">Not specified</option><option>Java</option><option>Python</option><option>C++</option><option>C</option><option>JavaScript</option><option>TypeScript</option><option>SQL</option><option>Shell</option><option>Other</option>
+        </select></label>
       </div>
       <label>Topics <span className="optional-label">automatically filled when details are found</span><input className="text-input" value={topics.join(', ')} onChange={(event) => setTopics(event.target.value.split(',').map((item) => item.trim()).filter(Boolean))} placeholder="e.g. Array, Hash Table"/></label>
-      <label>Language used<select className="text-input" value={language} onChange={(event) => setLanguage(event.target.value)}>
-        <option value="">Not specified</option><option>Java</option><option>Python</option><option>C++</option><option>C</option><option>JavaScript</option><option>TypeScript</option><option>SQL</option><option>Shell</option><option>Other</option>
-      </select></label>
       {isPaidOnly && <div className="problem-premium-note">This problem is currently marked Premium by LeetCode. Metadata was still retrieved successfully.</div>}
       <label>Notes <span className="optional-label">optional</span><textarea className="text-input textarea" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Approach, pattern or what you learned…" rows={3}/></label>
-      <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Cancel</button><button type="submit" className="primary-button"><Check size={15}/> Save problem</button></div>
+      <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={saving}>Cancel</button><button type="submit" className="primary-button" disabled={saving || lookupLoading}>{saving ? <RefreshCw size={14} className="spin"/> : <Check size={15}/>} {saving ? 'Saving…' : initialEntry ? 'Save changes' : 'Save problem'}</button></div>
     </form>
   </Modal>;
 }
 
-function LearningLogModal({ modules, selectedDate, initialModule, onClose, onSave }: { modules: LearningModule[]; selectedDate: string; initialModule: string; onClose: () => void; onSave: (form: { moduleId: string; topic: string; activityType: ActivityType; minutes: number; notes: string }) => void }) {
-  const [moduleId, setModuleId] = useState(initialModule || modules[0]?.id || ''); const [topic, setTopic] = useState(''); const [activityType, setActivityType] = useState<ActivityType>('Learned'); const [minutes, setMinutes] = useState('45'); const [notes, setNotes] = useState('');
-  const submit = (event: FormEvent) => { event.preventDefault(); if (moduleId && topic.trim()) onSave({ moduleId, topic, activityType, minutes: Math.max(1, Number(minutes) || 1), notes }); };
-  return <Modal title="Log a learning session" subtitle={`Add a dated learning entry for ${prettyDate(selectedDate)}.`} onClose={onClose}><form onSubmit={submit} className="modal-form"><label>Roadmap module<select className="text-input" value={moduleId} onChange={(event) => setModuleId(event.target.value)}>{modules.map((module) => <option value={module.id} key={module.id}>{module.title}</option>)}</select></label><label>Topic or activity<input autoFocus required className="text-input" value={topic} onChange={(event) => setTopic(event.target.value)} placeholder="e.g. Python decorators"/></label><div className="form-two-col"><label>Activity type<select className="text-input" value={activityType} onChange={(event) => setActivityType(event.target.value as ActivityType)}><option>Learned</option><option>Practiced</option><option>Built</option><option>Reviewed</option></select></label><label>Time spent (minutes)<input className="text-input" type="number" min="1" max="1440" value={minutes} onChange={(event) => setMinutes(event.target.value)}/></label></div><label>Notes <span className="optional-label">optional</span><textarea className="text-input textarea" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Key takeaway, exercise or next step…" rows={3}/></label><div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Cancel</button><button type="submit" className="primary-button"><Check size={15}/> Save session</button></div></form></Modal>;
+function LearningLogModal({ modules, selectedDate, initialModule, initialEntry, onClose, onSave }: {
+  modules: LearningModule[]; selectedDate: string; initialModule: string; initialEntry?: LearningLog;
+  onClose: () => void;
+  onSave: (form: { moduleId: string; topic: string; activityType: ActivityType; minutes: number; notes: string }) => Promise<boolean>;
+}) {
+  const [moduleId, setModuleId] = useState(initialEntry?.moduleId ?? initialModule ?? modules[0]?.id ?? '');
+  const [topic, setTopic] = useState(initialEntry?.topic ?? '');
+  const [activityType, setActivityType] = useState<ActivityType>(initialEntry?.activityType ?? 'Learned');
+  const [minutes, setMinutes] = useState(String(initialEntry?.minutes ?? 45));
+  const [notes, setNotes] = useState(initialEntry?.notes ?? '');
+  const [saving, setSaving] = useState(false);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!moduleId || !topic.trim()) return;
+    setSaving(true);
+    try {
+      await onSave({ moduleId, topic, activityType, minutes: Math.min(1440, Math.max(1, Number(minutes) || 1)), notes });
+    } finally {
+      setSaving(false);
+    }
+  };
+  return <Modal title={initialEntry ? 'Edit learning session' : 'Log a learning session'} subtitle={`Add a dated learning entry for ${prettyDate(selectedDate)}.`} onClose={onClose}>
+    <form onSubmit={(event) => void submit(event)} className="modal-form">
+      <label>Roadmap module<select className="text-input" value={moduleId} onChange={(event) => setModuleId(event.target.value)}>{modules.map((module) => <option value={module.id} key={module.id}>{module.title}</option>)}</select></label>
+      <label>Topic or activity<input autoFocus={!initialEntry} required className="text-input" value={topic} onChange={(event) => setTopic(event.target.value)} placeholder="e.g. Python decorators"/></label>
+      <div className="form-two-col">
+        <label>Activity type<select className="text-input" value={activityType} onChange={(event) => setActivityType(event.target.value as ActivityType)}><option>Learned</option><option>Practiced</option><option>Built</option><option>Reviewed</option></select></label>
+        <label>Time spent (minutes)<input className="text-input" type="number" min="1" max="1440" value={minutes} onChange={(event) => setMinutes(event.target.value)}/></label>
+      </div>
+      <label>Notes <span className="optional-label">optional</span><textarea className="text-input textarea" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Key takeaway, exercise or next step…" rows={3}/></label>
+      <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={saving}>Cancel</button><button type="submit" className="primary-button" disabled={saving}>{saving ? <RefreshCw size={14} className="spin"/> : <Check size={15}/>} {saving ? 'Saving…' : initialEntry ? 'Save changes' : 'Save session'}</button></div>
+    </form>
+  </Modal>;
 }
 
 function Modal({ title, subtitle, onClose, children }: { title: string; subtitle: string; onClose: () => void; children: ReactNode }) {
