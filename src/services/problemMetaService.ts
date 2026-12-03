@@ -7,11 +7,15 @@ const API_BASE = (import.meta.env.VITE_LEETCODE_API_URL || 'http://127.0.0.1:800
 
 export async function fetchProblemMetadata(value: string): Promise<LeetCodeProblemMetadata> {
   const endpoint = new URL(`${API_BASE}/api/problems/meta`);
-  endpoint.searchParams.set('url', value.trim());
 
   let response: Response;
   try {
-    response = await fetch(endpoint);
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: value.trim() }),
+      signal: AbortSignal.timeout(25_000),
+    });
   } catch {
     throw new Error('Cannot reach Momentum’s local API. Start it with: npm run leetcode-api');
   }
