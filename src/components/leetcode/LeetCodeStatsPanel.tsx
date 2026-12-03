@@ -234,8 +234,8 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
                 <svg viewBox={`0 0 ${chartWidth} 220`} role="img" aria-label={`Daily LeetCode submissions during ${monthLabel()}`}>
                   <defs>
                     <linearGradient id="lc-hybrid-area" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#a995ff" stopOpacity=".30"/>
-                      <stop offset="100%" stopColor="#8a72e6" stopOpacity=".015"/>
+                      <stop offset="0%" stopColor="#a995ff" stopOpacity=".42"/>
+                      <stop offset="100%" stopColor="#8a72e6" stopOpacity=".045"/>
                     </linearGradient>
                     <linearGradient id="lc-hybrid-bars" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#c5b3ff"/>
@@ -253,14 +253,10 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
                   {[chartTop, (chartTop + chartBottom) / 2, chartBottom].map((y) => (
                     <line key={y} x1={chartLeft} y1={y} x2={chartRight} y2={y} className="lc-chart-gridline"/>
                   ))}
-                  {chartPoints.length > 0 && <path d={areaPath} fill="url(#lc-hybrid-area)"/>}
                   {chartPoints.map((point) => {
-                    const barWidth = Math.min(16, chartStep * 0.48);
-                    const barHeight = point.count
-                      ? Math.max(5, (point.count / maxDailySubmissions) * (chartBottom - chartTop))
-                      : 2;
+                    const barWidth = Math.min(19, chartStep * 0.62);
                     return (
-                      <g key={point.key}>
+                      <g key={`track-${point.key}`}>
                         <title>{`${point.day} ${monthLabel()}: ${point.count} submissions`}</title>
                         <rect
                           x={point.x - barWidth / 2}
@@ -269,19 +265,27 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
                           height={chartBottom - chartTop}
                           rx={barWidth / 2}
                           fill="#34384d"
-                          opacity=".48"
+                          opacity=".42"
                         />
-                        {point.count > 0 && (
-                          <rect
-                            x={point.x - barWidth / 2}
-                            y={chartBottom - barHeight}
-                            width={barWidth}
-                            height={barHeight}
-                            rx={barWidth / 2}
-                            fill="url(#lc-hybrid-bars)"
-                            filter="url(#lc-hybrid-glow)"
-                          />
-                        )}
+                      </g>
+                    );
+                  })}
+                  {chartPoints.length > 0 && <path d={areaPath} fill="url(#lc-hybrid-area)"/>}
+                  {chartPoints.filter((point) => point.count > 0).map((point) => {
+                    const barWidth = Math.min(19, chartStep * 0.62);
+                    const barHeight = Math.max(5, (point.count / maxDailySubmissions) * (chartBottom - chartTop));
+                    return (
+                      <g key={`bar-${point.key}`}>
+                        <title>{`${point.day} ${monthLabel()}: ${point.count} submissions`}</title>
+                        <rect
+                          x={point.x - barWidth / 2}
+                          y={chartBottom - barHeight}
+                          width={barWidth}
+                          height={barHeight}
+                          rx={barWidth / 2}
+                          fill="url(#lc-hybrid-bars)"
+                          filter="url(#lc-hybrid-glow)"
+                        />
                       </g>
                     );
                   })}
