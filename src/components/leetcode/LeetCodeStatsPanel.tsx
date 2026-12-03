@@ -146,16 +146,22 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
   const chartTop = 18;
   const chartBottom = 168;
   const chartStep = monthActivity.length ? (chartRight - chartLeft) / monthActivity.length : 0;
-  const chartPoints = monthActivity.map((day, index) => ({
-    ...day,
-    x: chartLeft + chartStep * (index + 0.5),
-    y: chartBottom - (day.count / maxDailySubmissions) * (chartBottom - chartTop),
-  }));
+  const chartPoints = monthActivity.map((day, index) => {
+    const rollingWindow = monthActivity.slice(Math.max(0, index - 6), index + 1);
+    const rollingAverage = rollingWindow.reduce((total, item) => total + item.count, 0) / rollingWindow.length;
+    return {
+      ...day,
+      x: chartLeft + chartStep * (index + 0.5),
+      y: chartBottom - (day.count / maxDailySubmissions) * (chartBottom - chartTop),
+      trendY: chartBottom - (rollingAverage / maxDailySubmissions) * (chartBottom - chartTop),
+    };
+  });
+  // The bars show exact daily counts; the smoother line is a trailing 7-day average.
   const trendPath = chartPoints.reduce((path, point, index) => {
-    if (index === 0) return `M ${point.x} ${point.y}`;
+    if (index === 0) return `M ${point.x} ${point.trendY}`;
     const previous = chartPoints[index - 1];
     const dx = point.x - previous.x;
-    return `${path} C ${previous.x + dx / 3} ${previous.y}, ${point.x - dx / 3} ${point.y}, ${point.x} ${point.y}`;
+    return `${path} C ${previous.x + dx / 3} ${previous.trendY}, ${point.x - dx / 3} ${point.trendY}, ${point.x} ${point.trendY}`;
   }, '');
   const firstPoint = chartPoints[0];
   const lastPoint = chartPoints[chartPoints.length - 1];
@@ -258,19 +264,30 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
                         <title>{`${point.day} ${monthLabel()}: ${point.count} submissions`}</title>
                         <rect
                           x={point.x - barWidth / 2}
-                          y={chartBottom - barHeight}
+                          y={chartTop}
                           width={barWidth}
-                          height={barHeight}
+                          height={chartBottom - chartTop}
                           rx={barWidth / 2}
-                          fill={point.count ? 'url(#lc-hybrid-bars)' : '#34384d'}
-                          opacity={point.count ? .92 : .8}
+                          fill="#34384d"
+                          opacity=".48"
                         />
+                        {point.count > 0 && (
+                          <rect
+                            x={point.x - barWidth / 2}
+                            y={chartBottom - barHeight}
+                            width={barWidth}
+                            height={barHeight}
+                            rx={barWidth / 2}
+                            fill="url(#lc-hybrid-bars)"
+                            filter="url(#lc-hybrid-glow)"
+                          />
+                        )}
                       </g>
                     );
                   })}
                   {chartPoints.length > 1 && <path d={trendPath} className="lc-chart-trend"/>}
                   {chartPoints.filter((point) => point.count > 0).map((point) => (
-                    <circle key={point.key} cx={point.x} cy={point.y} r="4.2" className="lc-chart-point">
+                    <circle key={point.key} cx={point.x} cy={point.trendY} r="4.5" className="lc-chart-point">
                       <title>{`${point.day} ${monthLabel()}: ${point.count} submissions`}</title>
                     </circle>
                   ))}
@@ -279,7 +296,7 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
                     <text key={point.key} x={point.x} y="205" textAnchor="middle" className="lc-chart-day-label">{point.day}</text>
                   ))}
                 </svg>
-                <div className="lc-chart-legend"><span><i className="lc-legend-bar"/> Daily submissions</span><span><i className="lc-legend-line"/> Activity trend</span><span className="lc-chart-hover-hint">Hover over a day for its count</span></div>
+                <div className="lc-chart-legend"><span><i className="lc-legend-bar"/> Daily submissions</span><span><i className="lc-legend-line"/> 7-day average</span><span className="lc-chart-hover-hint">Hover over a day for its count</span></div>
               </div>
             ) : <span className="lc-empty-tags">Calendar data is not in this saved snapshot. Select Refresh now to fetch it.</span>}
             {historicalCalendar && <p className="lc-monthly-caption">
