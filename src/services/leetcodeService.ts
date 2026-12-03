@@ -29,13 +29,12 @@ function isProfileStats(value: unknown): value is LeetCodeProfileStats {
 
 async function requestStats(username: string, forceRefresh: boolean): Promise<LeetCodeStatsResult> {
   const safeUsername = encodeURIComponent(username);
-  const endpoint = new URL(`${API_BASE}/api/users/${safeUsername}/stats`);
-  if (forceRefresh) endpoint.searchParams.set('refresh', 'true');
+  const endpoint = new URL(`${API_BASE}/api/users/${safeUsername}/stats${forceRefresh ? '/refresh' : ''}`);
 
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 25_000);
   try {
-    const response = await fetch(endpoint, { method: 'GET', signal: controller.signal });
+    const response = await fetch(endpoint, { method: forceRefresh ? 'POST' : 'GET', signal: controller.signal });
     const body = await response.json().catch(() => ({})) as Record<string, unknown>;
 
     if (!response.ok) {
