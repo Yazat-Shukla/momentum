@@ -9,6 +9,7 @@ import re
 import threading
 import time
 from functools import lru_cache
+from urllib.parse import urlparse
 
 import requests
 
@@ -36,7 +37,7 @@ query problem($slug: String!) {
 """
 
 SLUG_RE = re.compile(r"^[a-z0-9-]{1,120}$")
-URL_RE = re.compile(r"leetcode\.com/problems/([a-z0-9-]+)", re.IGNORECASE)
+URL_RE = re.compile(r"^/problems/([a-z0-9-]+)(?:/|$)", re.IGNORECASE)
 _FETCH_LOCK = threading.Lock()
 _LAST_FETCH = 0.0
 _MIN_FETCH_INTERVAL = 1.0
@@ -51,10 +52,23 @@ class UpstreamUnavailable(Exception):
 
 
 def extract_slug(value: str) -> str:
-    """Accept a LeetCode problem URL, a path, or a bare slug."""
+    """Accept a LeetCode problem URL, a problem path, or a bare slug."""
     text = value.strip()
-    match = URL_RE.search(text)
-    slug = (match.group(1) if match else text).strip("/").lower()
+    if not text:
+        raise ValueError("problem URL or slug is empty")
+
+    if "://" in text:
+        parsed = urlparse(text)
+        if parsed.scheme not in {"http", "https"} or parsed.hostname not in {"leetcode.com", "www.leetcode.com"}:
+            raise ValueError(f"not a LeetCode problem URL: {value!r}")
+        match = URL_RE.match(parsed.path)
+        slug = match.group(1) if match else ""
+    elif text.startswith("/"):
+        match = URL_RE.match(text)
+        slug = match.group(1) if match else ""
+    else:
+        slug = text.strip("/").lower()
+
     if not SLUG_RE.fullmatch(slug):
         raise ValueError(f"not a LeetCode slug or problem URL: {value!r}")
     return slug
