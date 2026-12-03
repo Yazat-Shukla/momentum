@@ -47,6 +47,9 @@ function normalizeModule(module: LearningModule): LearningModule {
     resources: Array.isArray(module.resources)
       ? module.resources.filter((item): item is string => typeof item === 'string')
       : [],
+    lastStudiedAt: Number.isFinite(module.lastStudiedAt) && Number(module.lastStudiedAt) > 0
+      ? Number(module.lastStudiedAt)
+      : undefined,
   };
 }
 
@@ -133,7 +136,8 @@ async function getDatabase(): Promise<Database> {
         id TEXT PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL,
         status TEXT NOT NULL, position INTEGER NOT NULL,
         subtopics_json TEXT NOT NULL DEFAULT '[]',
-        resources_json TEXT NOT NULL DEFAULT '[]'
+        resources_json TEXT NOT NULL DEFAULT '[]',
+        last_studied_at INTEGER NOT NULL DEFAULT 0
       )`);
       const moduleColumns = await db.select<{ name: string }[]>('PRAGMA table_info(learning_modules)');
       const existingModuleColumns = new Set(moduleColumns.map((column) => column.name));
@@ -142,6 +146,9 @@ async function getDatabase(): Promise<Database> {
       }
       if (!existingModuleColumns.has('resources_json')) {
         await db.execute("ALTER TABLE learning_modules ADD COLUMN resources_json TEXT NOT NULL DEFAULT '[]'");
+      }
+      if (!existingModuleColumns.has('last_studied_at')) {
+        await db.execute('ALTER TABLE learning_modules ADD COLUMN last_studied_at INTEGER NOT NULL DEFAULT 0');
       }
 
       await db.execute(`CREATE TABLE IF NOT EXISTS learning_logs (
@@ -172,7 +179,8 @@ async function getDatabase(): Promise<Database> {
       )`);
       await db.execute(`CREATE TABLE IF NOT EXISTS import_stage_modules (
         id TEXT PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL,
-        status TEXT NOT NULL, position INTEGER NOT NULL, subtopics_json TEXT NOT NULL, resources_json TEXT NOT NULL
+        status TEXT NOT NULL, position INTEGER NOT NULL, subtopics_json TEXT NOT NULL, resources_json TEXT NOT NULL,
+        last_studied_at INTEGER NOT NULL DEFAULT 0
       )`);
       await db.execute(`CREATE TABLE IF NOT EXISTS import_stage_logs (
         id TEXT PRIMARY KEY, module_id TEXT NOT NULL, topic TEXT NOT NULL, activity_type TEXT NOT NULL,
@@ -192,8 +200,8 @@ async function getDatabase(): Promise<Database> {
             SELECT id,title,slug,url,difficulty,solved_on,notes,category,topics_json,language,question_frontend_id,is_paid_only,logged_at,created_at,status
             FROM import_stage_problems;
           INSERT INTO learning_modules
-            (id,title,category,description,status,position,subtopics_json,resources_json)
-            SELECT id,title,category,description,status,position,subtopics_json,resources_json
+            (id,title,category,description,status,position,subtopics_json,resources_json,last_studied_at)
+            SELECT id,title,category,description,status,position,subtopics_json,resources_json,last_studied_at
             FROM import_stage_modules;
           INSERT INTO learning_logs
             (id,module_id,topic,activity_type,minutes,log_date,notes,created_at)
@@ -325,7 +333,7 @@ export async function loadState(): Promise<AppState> {
        FROM leetcode_entries ORDER BY created_at DESC, solved_on DESC, rowid DESC`,
     ),
     db.select<Array<LearningModule & { subtopicsJson: string; resourcesJson: string }>>(
-      'SELECT id,title,category,description,status,position,subtopics_json AS subtopicsJson,resources_json AS resourcesJson FROM learning_modules ORDER BY position',
+      'SELECT id,title,category,description,status,position,subtopics_json AS subtopicsJson,resources_json AS resourcesJson,last_studied_at AS lastStudiedAt FROM learning_modules ORDER BY position',
     ),
     db.select<Array<LearningLog & { createdAt: number }>>(
       'SELECT id,module_id AS moduleId,topic,activity_type AS activityType,minutes,log_date AS logDate,notes,created_at AS createdAt FROM learning_logs ORDER BY created_at DESC, log_date DESC',
