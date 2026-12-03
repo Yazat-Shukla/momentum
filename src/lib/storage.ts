@@ -257,6 +257,14 @@ async function getDatabase(): Promise<Database> {
           await db.execute('UPDATE learning_modules SET subtopics_json = ? WHERE id = ?', [JSON.stringify(module.subtopics), module.id]);
         }
       }
+      // Keep last-studied values correct for both legacy databases and logs
+      // imported by older app versions.
+      await db.execute(`UPDATE learning_modules
+        SET last_studied_at = COALESCE(
+          (SELECT MAX(created_at) FROM learning_logs WHERE module_id = learning_modules.id),
+          0
+        )`);
+
       const existingSettings = await db.select<{ key: string; value: string }[]>('SELECT key,value FROM app_settings');
       if (!existingSettings.some((item) => item.key === 'leetcodeProfile' || item.key === 'appSettings')) {
         for (const [key, value] of Object.entries(initialSettings)) {
