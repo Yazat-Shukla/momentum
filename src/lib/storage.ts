@@ -387,8 +387,8 @@ async function applyImportAtomically(db: Database, state: AppState): Promise<voi
   }
   for (const item of state.modules) {
     await db.execute(
-      'INSERT INTO import_stage_modules (id,title,category,description,status,position,subtopics_json,resources_json) VALUES (?,?,?,?,?,?,?,?)',
-      [item.id,item.title,item.category,item.description,item.status,item.position,JSON.stringify(item.subtopics ?? []),JSON.stringify(item.resources ?? [])],
+      'INSERT INTO import_stage_modules (id,title,category,description,status,position,subtopics_json,resources_json,last_studied_at) VALUES (?,?,?,?,?,?,?,?,?)',
+      [item.id,item.title,item.category,item.description,item.status,item.position,JSON.stringify(item.subtopics ?? []),JSON.stringify(item.resources ?? []),item.lastStudiedAt ?? 0],
     );
   }
   for (const item of state.logs) {
@@ -467,30 +467,80 @@ export async function deleteProblem(id: string): Promise<void> {
   await db.execute('DELETE FROM leetcode_entries WHERE id = ?', [id]);
 }
 
+function recomputeLocalLastStudied(modules: LearningModule[], logs: LearningLog[], moduleIds: string[]): LearningModule[] {
+  const affected = new Set(moduleIds);
+  return modules.map((module) => {
+    if (!affected.has(module.id)) return module;
+    const latest = logs
+      .filter((log) => log.moduleId === module.id)
+      .reduce((maximum, log) => Math.max(maximum, log.createdAt), 0);
+    return { ...module, lastStudiedAt: latest || undefined };
+  });
+}
+
+async function recomputeModuleLastStudied(db: Database, moduleId: string): Promise<void> {
+  await db.execute(
+    'UPDATE learning_modules SET last_studied_at = COALESCE((SELECT MAX(created_at) FROM learning_logs WHERE module_id = ?), 0) WHERE id = ?',
+    [moduleId, moduleId],
+  );
+}
+
 export async function addLearningLog(rawLog: LearningLog): Promise<void> {
   const log = normalizeLog(rawLog);
-  if (!isTauri()) { writeLocal((state) => ({ ...state, logs: [log, ...state.logs] })); return; }
+  if (!isTauri()) {
+    writeLocal((state) => {
+      const logs = [log, ...state.logs];
+      return { ...state, logs, modules: recomputeLocalLastStudied(state.modules, logs, [log.moduleId]) };
+    });
+    return;
+  }
   const db = await getDatabase();
   await insertLearningLog(db, log);
+  await recomputeModuleLastStudied(db, log.moduleId);
 }
 
 export async function updateLearningLog(rawLog: LearningLog): Promise<void> {
   const log = normalizeLog(rawLog);
   if (!isTauri()) {
-    writeLocal((state) => ({ ...state, logs: state.logs.map((item) => item.id === log.id ? log : item) }));
+    writeLocal((state) => {
+      const previous = state.logs.find((item) => item.id === log.id);
+      const logs = state.logs.map((item) => item.id === log.id ? log : item);
+      return {
+        ...state,
+        logs,
+        modules: recomputeLocalLastStudied(state.modules, logs, [previous?.moduleId ?? '', log.moduleId]),
+      };
+    });
     return;
   }
   const db = await getDatabase();
+  const previous = await db.select<{ moduleId: string }[]>(
+    'SELECT module_id AS moduleId FROM learning_logs WHERE id = ?',
+    [log.id],
+  );
   await db.execute(
     'UPDATE learning_logs SET module_id=?,topic=?,activity_type=?,minutes=?,log_date=?,notes=?,created_at=? WHERE id=?',
     [log.moduleId,log.topic,log.activityType,log.minutes,log.logDate,log.notes,log.createdAt,log.id],
   );
+  await recomputeModuleLastStudied(db, log.moduleId);
+  if (previous[0]?.moduleId && previous[0].moduleId !== log.moduleId) {
+    await recomputeModuleLastStudied(db, previous[0].moduleId);
+  }
 }
 
 export async function deleteLearningLog(id: string): Promise<void> {
-  if (!isTauri()) { writeLocal((state) => ({ ...state, logs: state.logs.filter((item) => item.id !== id) })); return; }
+  if (!isTauri()) {
+    writeLocal((state) => {
+      const previous = state.logs.find((item) => item.id === id);
+      const logs = state.logs.filter((item) => item.id !== id);
+      return { ...state, logs, modules: recomputeLocalLastStudied(state.modules, logs, [previous?.moduleId ?? '']) };
+    });
+    return;
+  }
   const db = await getDatabase();
+  const rows = await db.select<{ moduleId: string }[]>('SELECT module_id AS moduleId FROM learning_logs WHERE id = ?', [id]);
   await db.execute('DELETE FROM learning_logs WHERE id = ?', [id]);
+  if (rows[0]?.moduleId) await recomputeModuleLastStudied(db, rows[0].moduleId);
 }
 
 export async function updateModuleStatus(id: string, status: ModuleStatus): Promise<void> {
