@@ -46,7 +46,7 @@ app = FastAPI(title="Momentum Stats API", version="0.2.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=DEFAULT_ORIGINS,
-    allow_methods=["GET", "DELETE"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["*"],
 )
 
@@ -55,6 +55,10 @@ class Difficulty(BaseModel):
     easy: int = 0
     medium: int = 0
     hard: int = 0
+
+
+class ProblemMetaRequest(BaseModel):
+    url: str = Field(..., min_length=1, max_length=500)
 
 
 class StatsResponse(BaseModel):
@@ -164,23 +168,8 @@ async def refresh_user(username: str) -> dict[str, Any]:
         _inflight.pop(key, None)
 
 
-@app.get("/api/users/{username}/stats", response_model=StatsResponse)
-async def get_stats(
-    username: str,
-    response: Response,
-    refresh: bool = Query(False),
-):
-    clean_username = validate_username(username)
+async def _refresh_profile_snapshot(clean_username: str, response: Response) -> dict[str, Any]:
     snapshot = cache.get(clean_username)
-
-    # Read-only path: opening the LeetCode page never contacts LeetCode.
-    if not refresh:
-        if snapshot is None:
-            raise HTTPException(status_code=404, detail={"code": "no_snapshot"})
-        response.headers["X-Snapshot"] = "cached"
-        return snapshot
-
-    # Manual refresh path: only this branch makes an upstream request.
     try:
         payload = await refresh_user(clean_username)
     except UserNotFound as exc:
@@ -197,9 +186,32 @@ async def get_stats(
                 "stale": snapshot,
             },
         ) from exc
-
     response.headers["X-Snapshot"] = "fresh"
     return payload
+
+
+@app.get("/api/users/{username}/stats", response_model=StatsResponse)
+async def get_stats(
+    username: str,
+    response: Response,
+    refresh: bool = Query(False, deprecated=True),
+):
+    clean_username = validate_username(username)
+    if refresh:
+        # Backward compatibility for older desktop builds. New builds use POST /refresh.
+        return await _refresh_profile_snapshot(clean_username, response)
+
+    snapshot = cache.get(clean_username)
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail={"code": "no_snapshot"})
+    response.headers["X-Snapshot"] = "cached"
+    return snapshot
+
+
+@app.post("/api/users/{username}/stats/refresh", response_model=StatsResponse)
+async def refresh_stats(username: str, response: Response):
+    """Explicit user-triggered profile refresh; opening the page remains read-only."""
+    return await _refresh_profile_snapshot(validate_username(username), response)
 
 
 @app.delete("/api/users/{username}/stats", status_code=204)
@@ -211,11 +223,11 @@ async def clear_snapshot(username: str):
 
 
 
-@app.get("/api/problems/meta")
-async def get_problem_meta(url: str = Query(..., min_length=1, max_length=500)):
-    """Fetch public metadata for a LeetCode problem URL or slug."""
+@app.post("/api/problems/meta")
+async def get_problem_meta(request: ProblemMetaRequest):
+    """Fetch problem metadata only after an explicit Find Details action."""
     try:
-        return await fetch_problem_meta(url)
+        return await fetch_problem_meta(request.url)
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
