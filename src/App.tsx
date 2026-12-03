@@ -3,7 +3,7 @@ import {
   Activity, ArrowUpRight, BookOpen, CalendarDays, Check, CheckCircle2,
   ChevronDown, ChevronRight, Code2, ExternalLink, FileDown, Flame,
   GraduationCap, LayoutDashboard, Link2, Plus, RefreshCw, Search, Settings,
-  Target, Trash2, X, Clock3, NotebookPen, Sparkles,
+  Target, Trash2, X, Clock3, NotebookPen, Sparkles, Pencil,
 } from 'lucide-react';
 import type { ActivityType, AppState, Difficulty, LearningLog, LearningModule, LeetCodeEntry, ModuleStatus, ProblemCategory, ProblemStatus, RoadmapSubtopic } from './types';
 import { addLearningLog, addProblem, deleteLearningLog, deleteProblem, exportState, importState, loadState, saveSettings, updateLearningLog, updateModuleStatus, updateModuleSubtopics, updateProblem, validateAppState } from './lib/storage';
@@ -59,11 +59,6 @@ function App() {
     const timeout = window.setTimeout(() => setToast(''), 3200);
     return () => window.clearTimeout(timeout);
   }, [toast]);
-
-  const openLog = (moduleId = data?.modules.find((item) => item.status === 'in_progress')?.id ?? '') => {
-    setPreselectedModule(moduleId);
-    setLogModal(true);
-  };
 
   const runMutation = async (action: () => Promise<void>, success: string): Promise<boolean> => {
     try {
@@ -180,7 +175,7 @@ function App() {
       </main>
 
       {problemModal && <ProblemModal key={editingProblem?.id ?? 'new-problem'} selectedDate={selectedDate} initialEntry={editingProblem ?? undefined} onClose={() => { setProblemModal(false); setEditingProblem(null); }} onSave={onSaveProblem}/>}
-      {logModal && <LearningLogModal key={editingLog?.id ?? 'new-log'} modules={data.modules} selectedDate={selectedDate} initialModule={preselectedModule} initialEntry={editingLog ?? undefined} onClose={() => { setLogModal(false); setEditingLog(null); }} onSave={onSaveLog}/ >}
+      {logModal && <LearningLogModal key={editingLog?.id ?? 'new-log'} modules={data.modules} selectedDate={selectedDate} initialModule={preselectedModule} initialEntry={editingLog ?? undefined} onClose={() => { setLogModal(false); setEditingLog(null); }} onSave={onSaveLog}/>}
       {toast && <div className="toast"><CheckCircle2 size={17}/>{toast}</div>}
     </div>
   );
