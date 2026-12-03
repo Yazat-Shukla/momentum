@@ -51,6 +51,7 @@ export interface LearningModule {
   position: number;
   subtopics?: RoadmapSubtopic[];
   resources?: string[];
+  lastStudiedAt?: number;
 }
 
 export interface LearningLog {
