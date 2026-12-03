@@ -6,7 +6,7 @@ import {
   Target, Trash2, X, Clock3, NotebookPen, Sparkles, Pencil,
 } from 'lucide-react';
 import type { ActivityType, AppState, Difficulty, LearningLog, LearningModule, LeetCodeEntry, ModuleStatus, ProblemCategory, ProblemStatus, RoadmapSubtopic } from './types';
-import { addLearningLog, addProblem, deleteLearningLog, deleteProblem, exportState, importState, loadState, saveSettings, updateLearningLog, updateModuleStatus, updateModuleSubtopics, updateProblem, validateAppState } from './lib/storage';
+import { addLearningLog, addProblem, deleteLearningLog, deleteProblem, exportState, importState, loadState, saveSettings, updateLearningLog, updateModuleResources, updateModuleStatus, updateModuleSubtopics, updateProblem, validateAppState } from './lib/storage';
 import { formatDuration, makeId, slugFromTitle } from './lib/helpers';
 import { localDateKey, prettyDate, shortDate } from './lib/date';
 import './styles.css';
@@ -130,6 +130,9 @@ function App() {
   const onUpdateSubtopics = (id: string, subtopics: RoadmapSubtopic[]) =>
     runMutation(() => updateModuleSubtopics(id, subtopics), 'Roadmap subtopics updated.');
 
+  const onUpdateResources = (id: string, resources: string[]) =>
+    runMutation(() => updateModuleResources(id, resources), 'Roadmap resources updated.');
+
   if (loading || !data) return <div className="loading-screen"><div className="brand-mark large">M</div><span>Opening your learning workspace…</span></div>;
 
   return (
@@ -168,7 +171,7 @@ function App() {
         <div className="page-content">
           {page === 'overview' && <OverviewPage data={data} setPage={setPage} onAddProblem={() => openProblemEditor()} onOpenLog={() => openLearningLogEditor()} onEditProblem={openProblemEditor} onEditLog={openLearningLogEditor} onDeleteProblem={(id) => runMutation(() => deleteProblem(id), 'Problem removed.')} onDeleteLog={(id) => runMutation(() => deleteLearningLog(id), 'Learning log removed.')} />}
           {page === 'leetcode' && <LeetCodePage data={data} selectedDate={selectedDate} setSelectedDate={setSelectedDate} onAdd={() => openProblemEditor()} onEdit={openProblemEditor} onDelete={(id) => runMutation(() => deleteProblem(id), 'Problem removed.')} />}
-          {page === 'roadmap' && <RoadmapPage data={data} onStatusChange={(id, status) => runMutation(() => updateModuleStatus(id, status), 'Roadmap updated.')} onSubtopicsChange={onUpdateSubtopics} onLog={(id) => openLearningLogEditor(undefined, id)} />}
+          {page === 'roadmap' && <RoadmapPage data={data} onStatusChange={(id, status) => runMutation(() => updateModuleStatus(id, status), 'Roadmap updated.')} onSubtopicsChange={onUpdateSubtopics} onResourcesChange={onUpdateResources} onLog={(id) => openLearningLogEditor(undefined, id)} />}
           {page === 'timeline' && <TimelinePage data={data} selectedDate={selectedDate} setSelectedDate={setSelectedDate} onAddProblem={() => openProblemEditor()} onAddLog={() => openLearningLogEditor()} onEditProblem={openProblemEditor} onEditLog={openLearningLogEditor} onDeleteProblem={(id) => runMutation(() => deleteProblem(id), 'Problem removed.')} onDeleteLog={(id) => runMutation(() => deleteLearningLog(id), 'Learning log removed.')} />}
           {page === 'settings' && <SettingsPage data={data} onSave={(settings) => runMutation(() => saveSettings(settings), 'Settings saved.')} onImport={async (state) => runMutation(() => importState(state), 'Backup imported.')} />}
         </div>
@@ -334,10 +337,11 @@ function LeetCodePage({ data, selectedDate, setSelectedDate, onAdd, onEdit, onDe
   </>;
 }
 
-function RoadmapPage({ data, onStatusChange, onSubtopicsChange, onLog }: {
+function RoadmapPage({ data, onStatusChange, onSubtopicsChange, onResourcesChange, onLog }: {
   data: AppState;
   onStatusChange: (id: string, status: ModuleStatus) => void;
   onSubtopicsChange: (id: string, subtopics: RoadmapSubtopic[]) => void;
+  onResourcesChange: (id: string, resources: string[]) => void;
   onLog: (id: string) => void;
 }) {
   const [filter, setFilter] = useState('All');
@@ -355,7 +359,7 @@ function RoadmapPage({ data, onStatusChange, onSubtopicsChange, onLog }: {
     <div className="roadmap-summary panel"><div className="roadmap-summary-copy"><span className="section-kicker">ROADMAP PROGRESS</span><h2>{completedSubtopics} <span>/ {subtopics.length} subtopics complete</span></h2><p>Current focus: <strong>{current?.title ?? 'Choose your next module'}</strong></p></div><div className="roadmap-progress"><strong>{percent}%</strong><div className="progress-track"><div className="progress-fill green-fill" style={{ width: `${percent}%` }}/></div></div></div>
     <div className="filter-row">{categories.map((category) => <button key={category} className={`filter-chip ${filter === category ? 'selected' : ''}`} onClick={() => setFilter(category)}>{category}</button>)}</div>
     <div className="roadmap-list">
-      {modules.map((module, index) => <RoadmapCard key={module.id} module={module} index={index} onStatusChange={onStatusChange} onSubtopicsChange={onSubtopicsChange} onLog={onLog}/>)}
+      {modules.map((module, index) => <RoadmapCard key={module.id} module={module} index={index} onStatusChange={onStatusChange} onSubtopicsChange={onSubtopicsChange} onResourcesChange={onResourcesChange} onLog={onLog}/>)}
     </div>
     <div className="note-strip roadmap-footnote"><BookOpen size={16}/><span>The resume lists these technologies and areas as skills. Their order here is an editable suggested sequence, not a claim about your course syllabus.</span></div>
   </>;
@@ -509,9 +513,11 @@ function RoadmapCard({ module, index, onStatusChange, onSubtopicsChange, onLog }
   module: LearningModule; index: number;
   onStatusChange: (id: string, status: ModuleStatus) => void;
   onSubtopicsChange: (id: string, subtopics: RoadmapSubtopic[]) => void;
+  onResourcesChange: (id: string, resources: string[]) => void;
   onLog: (id: string) => void;
 }) {
   const [draft, setDraft] = useState('');
+  const [resourceDraft, setResourceDraft] = useState('');
   const subtopics = module.subtopics ?? [];
   const completed = subtopics.filter((item) => item.completed).length;
   const percent = subtopics.length ? Math.round(completed / subtopics.length * 100) : module.status === 'completed' ? 100 : 0;
@@ -526,6 +532,20 @@ function RoadmapCard({ module, index, onStatusChange, onSubtopicsChange, onLog }
     module.id,
     subtopics.map((item) => item.id === id ? { ...item, completed: checked, completedAt: checked ? Date.now() : undefined } : item),
   );
+  const addResource = () => {
+    const raw = resourceDraft.trim();
+    if (!raw) return;
+    try {
+      const url = new URL(raw);
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('Only HTTP and HTTPS links are supported.');
+      if (!(module.resources ?? []).includes(url.toString())) {
+        onResourcesChange(module.id, [...(module.resources ?? []), url.toString()]);
+      }
+      setResourceDraft('');
+    } catch {
+      setResourceDraft(raw);
+    }
+  };
   return <article className={`roadmap-card ${module.status === 'in_progress' ? 'roadmap-current' : ''}`}>
     <div className={`roadmap-index ${module.status}`}>{module.status === 'completed' ? <Check size={15}/> : String(index + 1).padStart(2, '0')}</div>
     <div className="roadmap-card-content">
@@ -538,7 +558,10 @@ function RoadmapCard({ module, index, onStatusChange, onSubtopicsChange, onLog }
         <div className="roadmap-subtopics">{subtopics.map((item) => <label className="roadmap-subtopic" key={item.id}><input type="checkbox" checked={item.completed} onChange={(event) => toggleSubtopic(item.id, event.target.checked)}/><span className={item.completed ? 'completed' : ''}>{item.title}</span></label>)}</div>
       </>}
       <div className="roadmap-add-subtopic"><input className="text-input" value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addSubtopic(); } }} placeholder="Add a subtopic or milestone…"/><button className="secondary-button small-button" onClick={addSubtopic} disabled={!draft.trim()}><Plus size={13}/> Add</button></div>
-      {(module.resources ?? []).length > 0 && <div className="roadmap-resources">{module.resources?.map((url) => <a key={url} href={url} target="_blank" rel="noreferrer">Learning resource <ExternalLink size={11}/></a>)}</div>}
+      <div className="roadmap-resource-editor">
+        <div className="roadmap-resources">{(module.resources ?? []).map((url) => <div className="roadmap-resource-item" key={url}><a href={url} target="_blank" rel="noreferrer">{new URL(url).hostname} <ExternalLink size={11}/></a><button className="subtle-icon danger-hover" aria-label="Remove resource" onClick={() => onResourcesChange(module.id, (module.resources ?? []).filter((item) => item !== url))}><X size={12}/></button></div>)}</div>
+        <div className="roadmap-add-subtopic"><input className="text-input" value={resourceDraft} onChange={(event) => setResourceDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addResource(); } }} placeholder="Add a learning resource URL…"/><button className="secondary-button small-button" onClick={addResource} disabled={!resourceDraft.trim()}><Plus size={13}/> Add link</button></div>
+      </div>
       <div className="roadmap-card-actions"><button className="text-button" onClick={() => onLog(module.id)}><Plus size={14}/> Log topic</button><label className="status-select-wrap"><span>Update status</span><select value={module.status} onChange={(event) => onStatusChange(module.id, event.target.value as ModuleStatus)}><option value="not_started">Not started</option><option value="in_progress">In progress</option><option value="completed">Completed</option></select><ChevronDown size={13}/></label></div>
     </div>
   </article>;
