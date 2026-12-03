@@ -157,16 +157,25 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
     };
   });
   // The bars show exact daily counts; the smoother line is a trailing 7-day average.
-  const trendPath = chartPoints.reduce((path, point, index) => {
+  // End the visible trend after the final non-zero rolling-average day instead
+  // of drawing a long, meaningless flat line across the rest of the month.
+  const lastActiveIndex = chartPoints.reduce(
+    (last, point, index) => point.count > 0 ? index : last,
+    -1,
+  );
+  const trendPoints = lastActiveIndex >= 0
+    ? chartPoints.slice(0, Math.min(chartPoints.length, lastActiveIndex + 7))
+    : [];
+  const trendPath = trendPoints.reduce((path, point, index) => {
     if (index === 0) return `M ${point.x} ${point.trendY}`;
-    const previous = chartPoints[index - 1];
+    const previous = trendPoints[index - 1];
     const dx = point.x - previous.x;
     return `${path} C ${previous.x + dx / 3} ${previous.trendY}, ${point.x - dx / 3} ${point.trendY}, ${point.x} ${point.trendY}`;
   }, '');
-  const firstPoint = chartPoints[0];
-  const lastPoint = chartPoints[chartPoints.length - 1];
-  const areaPath = chartPoints.length
-    ? `${trendPath} L ${lastPoint.x} ${chartBottom} L ${firstPoint.x} ${chartBottom} Z`
+  const firstTrendPoint = trendPoints[0];
+  const lastTrendPoint = trendPoints[trendPoints.length - 1];
+  const areaPath = trendPoints.length
+    ? `${trendPath} L ${lastTrendPoint.x} ${chartBottom} L ${firstTrendPoint.x} ${chartBottom} Z`
     : '';
 
   return (
@@ -270,7 +279,7 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
                       </g>
                     );
                   })}
-                  {chartPoints.length > 0 && <path d={areaPath} fill="url(#lc-hybrid-area)"/>}
+                  {trendPoints.length > 0 && <path d={areaPath} fill="url(#lc-hybrid-area)"/>}
                   {chartPoints.filter((point) => point.count > 0).map((point) => {
                     const barWidth = Math.min(19, chartStep * 0.62);
                     const barHeight = Math.max(5, (point.count / maxDailySubmissions) * (chartBottom - chartTop));
@@ -289,7 +298,7 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
                       </g>
                     );
                   })}
-                  {chartPoints.length > 1 && <path d={trendPath} className="lc-chart-trend"/>}
+                  {trendPoints.length > 1 && <path d={trendPath} className="lc-chart-trend"/>}
                   {chartPoints.filter((point) => point.count > 0).map((point) => (
                     <circle key={point.key} cx={point.x} cy={point.trendY} r="4.5" className="lc-chart-point">
                       <title>{`${point.day} ${monthLabel()}: ${point.count} submissions`}</title>
