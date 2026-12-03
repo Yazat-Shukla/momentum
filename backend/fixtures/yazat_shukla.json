@@ -1,75 +1,107 @@
 {
   "username": "Yazat_Shukla",
   "profile": {
-    "ranking": 3532259
+    "ranking": 3490842
   },
   "submitStatsGlobal": {
     "acSubmissionNum": [
       {
         "difficulty": "All",
-        "count": 34,
-        "submissions": 62
+        "count": 36,
+        "submissions": 43
       },
       {
         "difficulty": "Easy",
-        "count": 24,
+        "count": 26,
         "submissions": 31
       },
       {
         "difficulty": "Medium",
         "count": 8,
-        "submissions": 27
+        "submissions": 10
       },
       {
         "difficulty": "Hard",
         "count": 2,
-        "submissions": 4
+        "submissions": 2
       }
     ]
   },
   "tagProblemCounts": {
-    "fundamental": [
+    "advanced": [
       {
-        "tagName": "Linked List",
-        "problemsSolved": 12
+        "tagName": "Dynamic Programming",
+        "problemsSolved": 1
       },
       {
-        "tagName": "Array",
-        "problemsSolved": 10
-      },
-      {
-        "tagName": "Two Pointers",
-        "problemsSolved": 6
+        "tagName": "Divide and Conquer",
+        "problemsSolved": 2
       }
     ],
     "intermediate": [
-      {
-        "tagName": "Math",
-        "problemsSolved": 7
-      },
       {
         "tagName": "Hash Table",
         "problemsSolved": 5
       },
       {
+        "tagName": "Binary Search",
+        "problemsSolved": 4
+      },
+      {
         "tagName": "Recursion",
+        "problemsSolved": 5
+      },
+      {
+        "tagName": "Bit Manipulation",
+        "problemsSolved": 1
+      },
+      {
+        "tagName": "Math",
+        "problemsSolved": 7
+      },
+      {
+        "tagName": "Database",
         "problemsSolved": 5
       }
     ],
-    "advanced": [
+    "fundamental": [
       {
-        "tagName": "Divide and Conquer",
-        "problemsSolved": 2
+        "tagName": "Array",
+        "problemsSolved": 11
       },
       {
-        "tagName": "Dynamic Programming",
+        "tagName": "Matrix",
         "problemsSolved": 1
+      },
+      {
+        "tagName": "String",
+        "problemsSolved": 3
+      },
+      {
+        "tagName": "Simulation",
+        "problemsSolved": 4
+      },
+      {
+        "tagName": "Sorting",
+        "problemsSolved": 1
+      },
+      {
+        "tagName": "Queue",
+        "problemsSolved": 1
+      },
+      {
+        "tagName": "Linked List",
+        "problemsSolved": 12
+      },
+      {
+        "tagName": "Two Pointers",
+        "problemsSolved": 6
       }
     ]
   },
   "userCalendar": {
     "streak": 7,
-    "totalActiveDays": 30,
-    "submissionCalendar": {}
+    "totalActiveDays": 32,
+    "submissionCalendar": "{\"1771459200\":2,\"1771718400\":1,\"1772064000\":1,\"1781049600\":1,\"1782864000\":1,\"1783382400\":3,\"1783728000\":4,\"1783900800\":3,\"1784505600\":1,\"1785369600\":1,\"1786060800\":3,\"1786924800\":1,\"1787011200\":3,\"1788393600\":3,\"1791331200\":1,\"1792368000\":1,\"1792454400\":1,\"1792800000\":1,\"1793145600\":4,\"1793491200\":1,\"1793836800\":2,\"1793923200\":6,\"1794096000\":1,\"1794268800\":1,\"1794355200\":1,\"1794441600\":1,\"1794528000\":1,\"1794614400\":1,\"1794700800\":1,\"1794787200\":1,\"1796083200\":2,\"1796169600\":1}"
   }
 }
