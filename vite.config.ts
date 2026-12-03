@@ -1,6 +1,9 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
+// Tauri injects this build-time variable; keep its type local to this config file.
+declare const process: { env: { TAURI_ENV_PLATFORM?: string } };
+
 export default defineConfig({
   plugins: [react()],
   clearScreen: false,
