@@ -140,9 +140,9 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
   const currentMonthActiveDays = monthActivity.filter((day) => day.count > 0).length;
   const historicalCalendar = calendarAvailable ? calendarSummary(calendar) : null;
   const maxDailySubmissions = Math.max(1, ...monthActivity.map((day) => day.count));
-  // A fixed minimum keeps a quiet month visually honest: 2 submissions
-  // should not occupy the whole chart just because they are this month's peak.
-  const chartScaleMax = Math.max(8, Math.ceil(maxDailySubmissions / 4) * 4);
+  // Keep low-activity days visible without letting one or two submissions
+  // fill the chart. For this month, 2 submissions use 50% of the plot height.
+  const chartScaleMax = Math.max(4, Math.ceil(maxDailySubmissions * 1.5));
   const chartWidth = 1000;
   const chartLeft = 24;
   const chartRight = 986;
@@ -286,10 +286,11 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
                   {chartPoints.filter((point) => point.count > 0).map((point) => {
                     const barWidth = Math.min(19, chartStep * 0.62);
                     const barHeight = (point.count / chartScaleMax) * (chartBottom - chartTop);
-                    const greenOpacity = Math.min(0.82, 0.24 + point.count * 0.09);
-                    const greenLightness = Math.min(72, 42 + point.count * 3.5);
-                    const purpleGlow = Math.min(0.34, 0.12 + point.count * 0.045);
-                    const glowBlur = Math.min(3.5, 1 + point.count * 0.45);
+                    const activityRatio = Math.min(1, point.count / chartScaleMax);
+                    const violetOpacity = 0.48 + activityRatio * 0.40;
+                    const violetLightness = 68 - activityRatio * 8;
+                    const purpleGlow = 0.12 + activityRatio * 0.20;
+                    const glowBlur = 2 + activityRatio * 2;
                     return (
                       <g key={`bar-${point.key}`}>
                         <title>{`${point.day} ${monthLabel()}: ${point.count} submissions`}</title>
@@ -299,7 +300,7 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
                           width={barWidth}
                           height={barHeight}
                           rx={barWidth / 2}
-                          fill={`hsla(148, 48%, ${greenLightness}%, ${greenOpacity})`}
+                          fill={`hsla(255, 78%, ${violetLightness}%, ${violetOpacity})`}
                           style={{ filter: `drop-shadow(0 0 ${glowBlur}px rgba(165, 143, 255, ${purpleGlow}))` }}
                         />
                       </g>
