@@ -355,7 +355,7 @@ export async function loadState(): Promise<AppState> {
   if (!isTauri()) return readLocal();
   const db = await getDatabase();
   const [problemRows, moduleRows, logRows, settingRows] = await Promise.all([
-    db.select<Array<LeetCodeEntry & { topicsJson: string; isPaidOnly: number }>>(
+    db.select<Array<Omit<LeetCodeEntry, 'isPaidOnly'> & { topicsJson: string; isPaidOnly: number }>>(
       `SELECT id,title,slug,url,difficulty,solved_on AS solvedOn,notes,
         category,topics_json AS topicsJson,language,
         question_frontend_id AS questionFrontendId,is_paid_only AS isPaidOnly,
