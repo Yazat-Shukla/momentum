@@ -7,6 +7,7 @@ may be unavailable on some networks (for example, if a request is blocked).
 import asyncio
 import re
 from functools import lru_cache
+import threading
 
 import requests
 
@@ -35,6 +36,7 @@ query problem($slug: String!) {
 
 SLUG_RE = re.compile(r"^[a-z0-9-]{1,120}$")
 URL_RE = re.compile(r"leetcode\.com/problems/([a-z0-9-]+)", re.IGNORECASE)
+_FETCH_LOCK = threading.Lock()
 
 
 class ProblemNotFound(Exception):
@@ -57,6 +59,12 @@ def extract_slug(value: str) -> str:
 
 @lru_cache(maxsize=256)
 def _fetch(slug: str) -> dict:
+    # Avoid duplicate simultaneous cache misses for the same slug.
+    with _FETCH_LOCK:
+        return _fetch_uncached(slug)
+
+
+def _fetch_uncached(slug: str) -> dict:
     try:
         response = requests.post(
             GRAPHQL_URL,
