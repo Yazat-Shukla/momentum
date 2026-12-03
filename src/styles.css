@@ -664,3 +664,33 @@ select.text-input {
 @media (max-width: 600px) {
   .topic-practice-grid { grid-template-columns: 1fr; }
 }
+
+
+.roadmap-resource-editor {
+  margin: 10px 0 12px;
+  padding: 10px;
+  border: 1px solid rgba(60,64,84,.5);
+  border-radius: 8px;
+  background: rgba(20,23,34,.36);
+}
+.roadmap-resource-editor .roadmap-add-subtopic {
+  margin: 7px 0 0;
+}
+.roadmap-resources {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+.roadmap-resource-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.roadmap-resource-item a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: #a99cff;
+  font-size: 9px;
+}
