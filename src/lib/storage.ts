@@ -307,7 +307,7 @@ export function validateAppState(input: unknown): AppState {
     }
     if (ids.has(`problem:${problem.id}`)) throw new Error('Backup contains duplicate problem IDs.');
     ids.add(`problem:${problem.id}`);
-    if ((problem.category !== undefined && !CATEGORIES.includes(problem.category)) || !['Easy', 'Medium', 'Hard'].includes(problem.difficulty)) {
+    if ((problem.category !== undefined && !CATEGORIES.includes(problem.category)) || !['Easy', 'Medium', 'Hard', 'Unknown'].includes(problem.difficulty)) {
       throw new Error(`Problem "${problem.title}" has an invalid category or difficulty.`);
     }
     if (problem.status !== undefined && !PROBLEM_STATUSES.includes(problem.status)) {
@@ -476,6 +476,74 @@ export async function addProblem(rawEntry: LeetCodeEntry): Promise<void> {
   catch (error) {
     throw new Error(String(error).toLowerCase().includes('unique') ? 'That problem is already logged for this date.' : 'Could not save this LeetCode entry.');
   }
+}
+
+export interface SyncedProblemCounts {
+  added: number;
+  updated: number;
+  unchanged: number;
+}
+
+/**
+ * Upsert accepted submissions by the database's existing (slug, solved_on) key.
+ * Local notes, language choices and manually added topic tags are never discarded.
+ */
+export async function upsertSyncedProblems(rawEntries: LeetCodeEntry[]): Promise<SyncedProblemCounts> {
+  const counts: SyncedProblemCounts = { added: 0, updated: 0, unchanged: 0 };
+  if (rawEntries.length === 0) return counts;
+
+  const current = await loadState();
+  const working = [...current.problems];
+
+  for (const raw of rawEntries) {
+    const incoming = normalizeProblem(raw);
+    const index = working.findIndex((item) =>
+      item.slug.toLowerCase() === incoming.slug.toLowerCase()
+      && item.solvedOn === incoming.solvedOn
+    );
+
+    if (index >= 0) {
+      const existing = working[index];
+      const merged = normalizeProblem({
+        ...existing,
+        ...incoming,
+        id: existing.id,
+        notes: existing.notes,
+        language: existing.language,
+        topics: incoming.topics.length ? incoming.topics : existing.topics,
+        category: incoming.category === 'Other' && existing.category !== 'Other'
+          ? existing.category
+          : incoming.category,
+        difficulty: incoming.difficulty === 'Unknown' && existing.difficulty !== 'Unknown'
+          ? existing.difficulty
+          : incoming.difficulty,
+        questionFrontendId: incoming.questionFrontendId ?? existing.questionFrontendId,
+      });
+      const changed = existing.title !== merged.title
+        || existing.url !== merged.url
+        || existing.difficulty !== merged.difficulty
+        || existing.category !== merged.category
+        || JSON.stringify(existing.topics) !== JSON.stringify(merged.topics)
+        || existing.questionFrontendId !== merged.questionFrontendId
+        || existing.isPaidOnly !== merged.isPaidOnly
+        || existing.status !== merged.status
+        || existing.createdAt !== merged.createdAt;
+
+      if (changed) {
+        await updateProblem(merged);
+        counts.updated += 1;
+      } else {
+        counts.unchanged += 1;
+      }
+      working[index] = merged;
+    } else {
+      await addProblem(incoming);
+      working.unshift(incoming);
+      counts.added += 1;
+    }
+  }
+
+  return counts;
 }
 
 export async function updateProblem(entry: LeetCodeEntry): Promise<void> {
