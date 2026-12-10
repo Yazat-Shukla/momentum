@@ -32,3 +32,18 @@ export class LeetCodeApiError extends Error {
     this.stale = stale;
   }
 }
+
+export interface RecentAcceptedSubmission {
+  id: string;
+  title: string;
+  titleSlug: string;
+  /** Unix timestamp in seconds, as returned by LeetCode. */
+  timestamp: number;
+}
+
+export interface RecentAcceptedSubmissionResult {
+  username: string;
+  submissions: RecentAcceptedSubmission[];
+  limit: number;
+  limitReached: boolean;
+}
