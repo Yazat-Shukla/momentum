@@ -1,4 +1,4 @@
-import type { LeetCodeProfileStats, LeetCodeStatsResult } from '../types/leetcode';
+import type { LeetCodeProfileStats, LeetCodeStatsResult, RecentAcceptedSubmissionResult } from '../types/leetcode';
 import { LeetCodeApiError } from '../types/leetcode';
 
 const API_BASE = (import.meta.env.VITE_LEETCODE_API_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
@@ -108,3 +108,63 @@ export async function deleteLeetCodeSnapshot(username: string): Promise<void> {
     throw new Error(`Could not clear the saved snapshot (HTTP ${response.status}).`);
   }
 }
+
+/** Fetch the latest public accepted submissions only after an explicit sync click. */
+export async function fetchRecentAcceptedSubmissions(username: string): Promise<RecentAcceptedSubmissionResult> {
+  const endpoint = new URL(`${API_BASE}/api/users/${encodeURIComponent(username)}/submissions/recent`);
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 35_000);
+  try {
+    const response = await fetch(endpoint, { method: 'POST', signal: controller.signal });
+    const body = await response.json().catch(() => ({})) as Record<string, unknown>;
+    if (!response.ok) {
+      const detail = body.detail && typeof body.detail === 'object'
+        ? body.detail as Record<string, unknown>
+        : {};
+      const message = typeof detail.message === 'string'
+        ? detail.message
+        : detail.code === 'user_not_found'
+          ? 'No LeetCode account was found with that username.'
+          : `Recent submissions lookup failed (HTTP ${response.status}).`;
+      throw new LeetCodeApiError(message, typeof detail.code === 'string' ? detail.code : undefined);
+    }
+
+    if (
+      typeof body.username !== 'string'
+      || !Array.isArray(body.submissions)
+      || typeof body.limit !== 'number'
+      || typeof body.limitReached !== 'boolean'
+    ) {
+      throw new LeetCodeApiError('The recent-submissions API returned an unexpected response.');
+    }
+
+    const submissions = body.submissions.filter((item): item is RecentAcceptedSubmissionResult['submissions'][number] => {
+      if (!item || typeof item !== 'object') return false;
+      const row = item as Record<string, unknown>;
+      return typeof row.id === 'string'
+        && typeof row.title === 'string'
+        && typeof row.titleSlug === 'string'
+        && typeof row.timestamp === 'number'
+        && Number.isFinite(row.timestamp)
+        && row.timestamp > 0;
+    });
+
+    return {
+      username: body.username,
+      submissions,
+      limit: body.limit,
+      limitReached: body.limitReached,
+    };
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new Error('Recent submissions lookup timed out. Check the Momentum API and try again.');
+    }
+    if (error instanceof TypeError) {
+      throw new Error('Cannot reach the Momentum stats API. Start it with: npm run leetcode-api');
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
