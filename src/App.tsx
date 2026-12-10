@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import {
   Activity, ArrowUpRight, BookOpen, CalendarDays, Check, CheckCircle2,
   ChevronDown, ChevronRight, Code2, ExternalLink, FileDown, Flame,
@@ -412,8 +413,11 @@ function SettingsPage({ data, onSave, onImport }: {
 }) {
   const [profile, setProfile] = useState(data.settings.leetcodeProfile);
   const [target, setTarget] = useState(String(data.settings.dailyTarget));
-  const [backupBusy, setBackupBusy] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [importBusy, setImportBusy] = useState(false);
+  const [backupMessage, setBackupMessage] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+  const backupBusy = exportBusy || importBusy;
 
   const downloadJson = (fileName: string, payload: unknown) => {
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -421,26 +425,49 @@ function SettingsPage({ data, onSave, onImport }: {
     const link = document.createElement('a');
     link.href = url;
     link.download = fileName;
+    link.style.display = 'none';
+    document.body.appendChild(link);
     link.click();
+    link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  const saveJson = async (fileName: string, payload: unknown): Promise<string | null> => {
+    if (isTauri()) {
+      return invoke<string | null>('save_backup_file', {
+        contents: JSON.stringify(payload, null, 2),
+        fileName,
+      });
+    }
+    downloadJson(fileName, payload);
+    return 'Browser downloads';
+  };
+
   const handleExport = async () => {
+    if (backupBusy) return;
+    setExportBusy(true);
+    setBackupMessage('');
     try {
       const state = await exportState();
-      downloadJson(`momentum-backup-${localDateKey()}.json`, {
+      const destination = await saveJson(`momentum-backup-${localDateKey()}.json`, {
         schemaVersion: 2,
         exportedAt: new Date().toISOString(),
         appState: state,
       });
+      setBackupMessage(destination
+        ? `Backup saved successfully: ${destination}`
+        : 'Backup export cancelled.');
     } catch (error) {
       window.alert(error instanceof Error ? error.message : 'Could not export backup.');
+    } finally {
+      setExportBusy(false);
     }
   };
 
   const handleImport = async (file?: File) => {
     if (!file || backupBusy) return;
-    setBackupBusy(true);
+    setImportBusy(true);
+    setBackupMessage('');
     try {
       const parsed: unknown = JSON.parse(await file.text());
       let statePayload: unknown = parsed;
@@ -455,19 +482,22 @@ function SettingsPage({ data, onSave, onImport }: {
       // Fully validate before exporting the recovery copy or changing storage.
       const validated = validateAppState(statePayload);
       const current = await exportState();
-      downloadJson(`momentum-recovery-before-import-${localDateKey()}.json`, {
+      const recoveryDestination = await saveJson(`momentum-recovery-before-import-${localDateKey()}.json`, {
         schemaVersion: 2,
         exportedAt: new Date().toISOString(),
         appState: current,
       });
+      if (!recoveryDestination) {
+        throw new Error('Import cancelled because the recovery backup was not saved.');
+      }
 
       const success = await onImport(validated);
       if (!success) throw new Error('Import failed. Your existing data was retained.');
-      window.alert('Backup imported successfully. A recovery backup was downloaded before the import.');
+      window.alert(`Backup imported successfully. Recovery copy saved to: ${recoveryDestination}`);
     } catch (error) {
       window.alert(error instanceof Error ? error.message : 'Could not import backup.');
     } finally {
-      setBackupBusy(false);
+      setImportBusy(false);
       if (fileRef.current) fileRef.current.value = '';
     }
   };
@@ -491,10 +521,15 @@ function SettingsPage({ data, onSave, onImport }: {
       <div className="panel-heading"><div><span className="section-kicker">YOUR DATA</span><h2>Backup & restore</h2></div><span className="local-badge"><span/> Stored locally</span></div>
       <p className="backup-copy">Backups are versioned and validated before import. Import creates a recovery copy first and replaces the current workspace with one atomic SQLite operation.</p>
       <div className="backup-actions">
-        <button className="secondary-button" onClick={() => void handleExport()} disabled={backupBusy}><FileDown size={16}/> Export backup</button>
-        <button className="secondary-button" onClick={() => fileRef.current?.click()} disabled={backupBusy}><RefreshCw size={16}/>{backupBusy ? 'Importing…' : 'Import backup'}</button>
+        <button className="secondary-button" onClick={() => void handleExport()} disabled={backupBusy}>
+          <FileDown size={16}/>{exportBusy ? 'Exporting…' : 'Export backup'}
+        </button>
+        <button className="secondary-button" onClick={() => fileRef.current?.click()} disabled={backupBusy}>
+          <RefreshCw size={16}/>{importBusy ? 'Importing…' : 'Import backup'}
+        </button>
         <input ref={fileRef} hidden type="file" accept="application/json,.json" onChange={(event) => void handleImport(event.target.files?.[0])}/>
       </div>
+      {backupMessage && <p className="field-hint" role="status">{backupMessage}</p>}
     </section>
     <div className="note-strip"><Sparkles size={16}/><span>Local-first by design. Your records stay on this device unless you explicitly export them.</span></div>
   </>;
