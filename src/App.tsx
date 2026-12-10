@@ -508,10 +508,10 @@ function SettingsPage({ data, onSave, onImport }: {
         `Categories: ${Object.entries(categoryCounts).map(([name, count]) => `${name} ${count}`).join(', ') || 'none'}`,
         `Roadmap modules: ${validated.modules.length}`,
         `Learning logs: ${validated.logs.length}`,
-      ].join('\\n');
-      setBackupMessage(`Selected backup — ${preview.replaceAll('\\n', ' · ')}`);
+      ].join('\n');
+      setBackupMessage(`Selected backup — ${preview.replaceAll('\n', ' · ')}`);
       const confirmed = window.confirm(
-        `Import this backup?\\n\\n${preview}\\n\\nThis replaces the current Momentum workspace after a recovery backup is saved.`
+        `Import this backup?\n\n${preview}\n\nThis replaces the current Momentum workspace after a recovery backup is saved.`
       );
       if (!confirmed) return;
 
