@@ -178,7 +178,19 @@ function App() {
           {page === 'leetcode' && <LeetCodePage data={data} selectedDate={selectedDate} setSelectedDate={setSelectedDate} onAdd={() => openProblemEditor()} onEdit={openProblemEditor} onDelete={(id) => runMutation(() => deleteProblem(id), 'Problem removed.')} />}
           {page === 'roadmap' && <RoadmapPage data={data} onStatusChange={(id, status) => runMutation(() => updateModuleStatus(id, status), 'Roadmap updated.')} onSubtopicsChange={onUpdateSubtopics} onResourcesChange={onUpdateResources} onLog={(id) => openLearningLogEditor(undefined, id)} />}
           {page === 'timeline' && <TimelinePage data={data} selectedDate={selectedDate} setSelectedDate={setSelectedDate} onAddProblem={() => openProblemEditor()} onAddLog={() => openLearningLogEditor()} onEditProblem={openProblemEditor} onEditLog={openLearningLogEditor} onDeleteProblem={(id) => runMutation(() => deleteProblem(id), 'Problem removed.')} onDeleteLog={(id) => runMutation(() => deleteLearningLog(id), 'Learning log removed.')} />}
-          {page === 'settings' && <SettingsPage data={data} onSave={(settings) => runMutation(() => saveSettings(settings), 'Settings saved.')} onImport={async (state) => runMutation(() => importState(state), 'Backup imported.')} />}
+          {page === 'settings' && <SettingsPage data={data} onSave={(settings) => runMutation(() => saveSettings(settings), 'Settings saved.')} onImport={async (state) => runMutation(async () => {
+            await importState(state);
+            const stored = await loadState();
+            const expected = new Set(state.problems.map((item) => item.id));
+            const actual = new Set(stored.problems.map((item) => item.id));
+            const missing = [...expected].filter((id) => !actual.has(id));
+            if (stored.problems.length !== state.problems.length || missing.length > 0) {
+              throw new Error(`Import verification failed: expected ${state.problems.length} problems, but the database contains ${stored.problems.length}. Missing ${missing.length} records. No success was reported.`);
+            }
+            if (stored.modules.length !== state.modules.length || stored.logs.length !== state.logs.length) {
+              throw new Error('Import verification failed: roadmap or learning-log counts do not match the selected backup.');
+            }
+          }, 'Backup imported and verified.')} />}
         </div>
       </main>
 
@@ -479,8 +491,30 @@ function SettingsPage({ data, onSave, onImport }: {
         statePayload = envelope.appState;
       }
 
-      // Fully validate before exporting the recovery copy or changing storage.
+      // Fully validate and preview the selected backup before creating a recovery copy
+      // or changing storage. This makes it obvious when the wrong file is selected.
       const validated = validateAppState(statePayload);
+      const difficultyCounts = validated.problems.reduce<Record<string, number>>((counts, item) => {
+        counts[item.difficulty] = (counts[item.difficulty] ?? 0) + 1;
+        return counts;
+      }, {});
+      const categoryCounts = validated.problems.reduce<Record<string, number>>((counts, item) => {
+        counts[item.category] = (counts[item.category] ?? 0) + 1;
+        return counts;
+      }, {});
+      const preview = [
+        `Problems: ${validated.problems.length}`,
+        `Difficulty: Easy ${difficultyCounts.Easy ?? 0}, Medium ${difficultyCounts.Medium ?? 0}, Hard ${difficultyCounts.Hard ?? 0}`,
+        `Categories: ${Object.entries(categoryCounts).map(([name, count]) => `${name} ${count}`).join(', ') || 'none'}`,
+        `Roadmap modules: ${validated.modules.length}`,
+        `Learning logs: ${validated.logs.length}`,
+      ].join('\\n');
+      setBackupMessage(`Selected backup — ${preview.replaceAll('\\n', ' · ')}`);
+      const confirmed = window.confirm(
+        `Import this backup?\\n\\n${preview}\\n\\nThis replaces the current Momentum workspace after a recovery backup is saved.`
+      );
+      if (!confirmed) return;
+
       const current = await exportState();
       const recoveryDestination = await saveJson(`momentum-recovery-before-import-${localDateKey()}.json`, {
         schemaVersion: 2,
@@ -493,7 +527,7 @@ function SettingsPage({ data, onSave, onImport }: {
 
       const success = await onImport(validated);
       if (!success) throw new Error('Import failed. Your existing data was retained.');
-      window.alert(`Backup imported successfully. Recovery copy saved to: ${recoveryDestination}`);
+      window.alert(`Backup imported and verified: ${validated.problems.length} problems, ${validated.modules.length} roadmap modules and ${validated.logs.length} learning logs. Recovery copy saved to: ${recoveryDestination}`);
     } catch (error) {
       window.alert(error instanceof Error ? error.message : 'Could not import backup.');
     } finally {
