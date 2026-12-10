@@ -1,4 +1,4 @@
-export type Difficulty = 'Easy' | 'Medium' | 'Hard';
+export type Difficulty = 'Easy' | 'Medium' | 'Hard' | 'Unknown';
 export type ModuleStatus = 'not_started' | 'in_progress' | 'completed';
 export type ActivityType = 'Learned' | 'Practiced' | 'Built' | 'Reviewed';
 export type ProblemCategory = 'DSA' | 'Database / SQL' | 'Shell' | 'Other';
