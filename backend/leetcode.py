@@ -46,6 +46,19 @@ query stats($username: String!) {
 }
 """
 
+RECENT_ACCEPTED_QUERY = """
+query recentAcSubmissions($username: String!, $limit: Int!) {
+  matchedUser(username: $username) { username }
+  recentAcSubmissionList(username: $username, limit: $limit) {
+    id
+    title
+    titleSlug
+    timestamp
+  }
+}
+"""
+
+
 
 class UserNotFound(Exception):
     """LeetCode has no such user."""
@@ -57,6 +70,37 @@ class UpstreamUnavailable(Exception):
 
 def _truthy(value: str | None) -> bool:
     return (value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def normalize_recent_accepted_submissions(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Validate public recent-accepted rows and normalize timestamps to Unix seconds."""
+    normalized: list[dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        title = row.get("title")
+        slug = row.get("titleSlug")
+        try:
+            timestamp = int(str(row.get("timestamp", "")))
+        except (TypeError, ValueError):
+            continue
+        if (
+            not isinstance(title, str) or not title.strip()
+            or not isinstance(slug, str)
+            or not slug
+            or len(slug) > 120
+            or any(not (char.isalnum() or char == "-") for char in slug)
+            or timestamp <= 0
+        ):
+            continue
+        normalized.append({
+            "id": str(row.get("id") or ""),
+            "title": title.strip(),
+            "titleSlug": slug.lower(),
+            "timestamp": timestamp,
+        })
+    normalized.sort(key=lambda item: item["timestamp"], reverse=True)
+    return normalized
 
 
 class LeetCodeClient:
@@ -85,6 +129,13 @@ class LeetCodeClient:
         if self._offline:
             return await asyncio.to_thread(self._from_fixture, username)
         return await asyncio.to_thread(self._from_network, username)
+
+    async def fetch_recent_accepted(self, username: str, limit: int = 20) -> list[dict[str, Any]]:
+        """Return the latest public accepted submissions (LeetCode currently caps this feed at 20)."""
+        safe_limit = max(1, min(20, int(limit)))
+        if self._offline:
+            return await asyncio.to_thread(self._recent_from_fixture, username, safe_limit)
+        return await asyncio.to_thread(self._recent_from_network, username, safe_limit)
 
     async def close(self) -> None:
         self._session.close()
@@ -134,6 +185,45 @@ class LeetCodeClient:
             raise UpstreamUnavailable(f"HTTP {resp.status_code}")
 
         raise UpstreamUnavailable("retries exhausted")
+
+    def _recent_from_network(self, username: str, limit: int) -> list[dict[str, Any]]:
+        with self._network_lock:
+            self._throttle()
+            try:
+                resp = self._session.post(
+                    GRAPHQL_URL,
+                    json={
+                        "query": RECENT_ACCEPTED_QUERY,
+                        "variables": {"username": username, "limit": limit},
+                    },
+                    timeout=20,
+                )
+            except requests.RequestException as exc:
+                raise UpstreamUnavailable(f"network error: {exc}") from exc
+
+            if resp.status_code != 200:
+                raise UpstreamUnavailable(f"HTTP {resp.status_code}")
+            try:
+                parsed = resp.json()
+            except ValueError as exc:
+                raise UpstreamUnavailable("LeetCode returned non-JSON") from exc
+
+            data = parsed.get("data") or {}
+            if data.get("matchedUser") is None:
+                raise UserNotFound(username)
+            if parsed.get("errors"):
+                raise UpstreamUnavailable(f"GraphQL errors: {parsed['errors']}")
+            submissions = data.get("recentAcSubmissionList")
+            if not isinstance(submissions, list):
+                raise UpstreamUnavailable("LeetCode returned an invalid recent-submissions response")
+            return normalize_recent_accepted_submissions(submissions)[:limit]
+
+    def _recent_from_fixture(self, username: str, limit: int) -> list[dict[str, Any]]:
+        user = self._from_fixture(username)
+        submissions = user.get("recentAcSubmissionList") or []
+        if not isinstance(submissions, list):
+            raise UpstreamUnavailable("offline: recentAcSubmissionList must be an array")
+        return normalize_recent_accepted_submissions(submissions)[:limit]
 
     def _from_fixture(self, username: str) -> dict[str, Any]:
         path = self._fixtures / f"{username.strip().lower()}.json"
