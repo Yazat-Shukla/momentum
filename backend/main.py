@@ -214,6 +214,31 @@ async def refresh_stats(username: str, response: Response):
     return await _refresh_profile_snapshot(validate_username(username), response)
 
 
+@app.post("/api/users/{username}/submissions/recent")
+async def recent_accepted_submissions(username: str):
+    """Fetch the public recent accepted-submission feed after an explicit user action."""
+    clean_username = validate_username(username)
+    try:
+        submissions = await client.fetch_recent_accepted(clean_username, limit=20)
+    except UserNotFound as exc:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "user_not_found", "message": str(exc)},
+        ) from exc
+    except UpstreamUnavailable as exc:
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "upstream_failed", "message": str(exc)},
+        ) from exc
+
+    return {
+        "username": clean_username,
+        "submissions": submissions,
+        "limit": 20,
+        "limitReached": len(submissions) >= 20,
+    }
+
+
 @app.delete("/api/users/{username}/stats", status_code=204)
 async def clear_snapshot(username: str):
     clean_username = validate_username(username)
