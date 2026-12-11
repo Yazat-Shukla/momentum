@@ -3,14 +3,16 @@
 A local-first desktop learning tracker focused on:
 
 - A configurable daily target for accepted DSA problems; attempted and non-DSA entries are tracked separately.
-- LeetCode metadata lookup, editable problem records, topics, language, category and solved/attempted status.
+- LeetCode metadata lookup (single and bulk), editable problem records, topic tags, language, category and solved/attempted status.
+- A paginated, searchable problem history with category filters and configurable page sizes.
+- User-triggered selected-day accepted-submission sync, timezone-aware daily DSA counting, and idempotent updates of existing problem dates.
 - A resume-derived GenAI learning roadmap with editable subtopics, progress and last-studied dates.
 - Date-wise learning-session logs (Learned / Practiced / Built / Reviewed), with edit support.
 - Chronological daily timelines, weekly/monthly DSA analytics, and versioned JSON backup/restore.
 
 ## Current LeetCode integration boundary
 
-Momentum uses user-triggered requests to LeetCode's undocumented public GraphQL endpoint, using plain `requests` without browser cookies or authentication. The profile snapshot is fetched only when the user presses **Refresh now**, and problem metadata is fetched only when the user presses **Find details**. The endpoint is undocumented, may be blocked or changed, and is not guaranteed to remain available. Problem metadata responses are cached in the local API process to avoid duplicate requests; profile snapshots are stored locally and are refreshed only by explicit user action. Failures are surfaced in the UI; existing saved snapshots and manually logged entries are preserved. Daily Accepted-solve history remains local to Momentum. The local API uses POST for actions that refresh or fetch upstream data.
+Momentum uses user-triggered requests to LeetCode's undocumented public GraphQL endpoint, using plain `requests` without browser cookies or authentication. The profile snapshot is fetched only when the user presses **Refresh now**, and problem metadata is fetched only after the user presses **Find details** or **Fetch missing details**. The LeetCode tracker can also sync accepted submissions for a selected local date from LeetCode's recent accepted-submission feed. This public feed is limited to the latest 20 accepted submissions; older history is not paginated by this integration. Each synced item is enriched with question metadata before it is saved. The endpoint is undocumented, may be blocked or changed, and is not guaranteed to remain available. Problem metadata responses are cached in the local API process to avoid duplicate requests; profile snapshots are stored locally and are refreshed only by explicit user action. Failures are surfaced in the UI; existing saved snapshots and manually logged entries are preserved. Daily Accepted-solve history remains local to Momentum. The local API uses POST for actions that refresh or fetch upstream data.
 
 ## Requirements
 
@@ -116,13 +118,15 @@ The backend regression suite uses Python's standard-library `unittest` runner. G
 
 - Existing SQLite databases are upgraded in place; existing problems remain solved DSA records unless edited.
 - Versioned backup files include a schema version and export timestamp.
-- Import validates the complete backup before touching current records, automatically downloads a recovery copy, stages incoming rows, and applies the replacement through a single SQLite trigger statement.
+- Import validates the complete backup and previews problem/category counts before touching current records. A recovery copy must be saved first; incoming rows are staged and applied through a single SQLite trigger statement, then read back to verify record counts and IDs before success is reported.
 - Problem and learning-session edits preserve their original creation timestamps; the timeline sorts both record types chronologically.
 - LeetCode profile and problem metadata are optional integrations. Local learning records remain usable when LeetCode is unavailable.
 
 ## Current limitations
 
 - LeetCode uses an undocumented public GraphQL endpoint. It can break or reject requests; Momentum does not attempt to bypass access controls.
+- Recent accepted-submission sync is limited to LeetCode's latest 20 accepted submissions. Use the selected-day sync soon after solving; older history must be imported separately.
+- Question metadata does not include the programming language used for a submission; language stays blank unless supplied manually.
 - No multi-device sync or cloud account.
 - Study sessions are logged manually; time is not inferred from computer activity.
 - There are no background reminders or automatic cross-device backups yet. Export a backup periodically and keep it somewhere outside the laptop.
