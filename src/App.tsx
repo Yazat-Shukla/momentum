@@ -404,6 +404,7 @@ function LeetCodePage({ data, selectedDate, setSelectedDate, onAdd, onEdit, onDe
   const [syncMessage, setSyncMessage] = useState('');
   const [metadataBusy, setMetadataBusy] = useState(false);
   const [metadataProgress, setMetadataProgress] = useState({ completed: 0, total: 0 });
+  const [showProblemLibrary, setShowProblemLibrary] = useState(false);
   const search = query.trim().toLowerCase();
   const allFiltered = data.problems.filter((item) =>
     (categoryFilter === 'All' || item.category === categoryFilter)
@@ -521,37 +522,64 @@ function LeetCodePage({ data, selectedDate, setSelectedDate, onAdd, onEdit, onDe
     </section>
     <section className="panel all-problems-panel">
       <div className="panel-heading problem-list-heading">
-        <div><span className="section-kicker">YOUR RECORD</span><h2>All logged problems <span className="problem-record-count">({allFiltered.length})</span></h2></div>
-        <div className="problem-list-controls">
-          <select className="text-input problem-filter-select" aria-label="Filter category" value={categoryFilter} onChange={(event) => { setCategoryFilter(event.target.value as ProblemCategory | 'All'); setCurrentPage(1); }}>
-            <option value="All">All categories</option>
-            <option value="DSA">DSA</option>
-            <option value="Database / SQL">Database / SQL</option>
-            <option value="Shell">Shell</option>
-            <option value="Other">Other</option>
-          </select>
-          <div className="search-box"><Search size={15}/><input value={query} onChange={(event) => { setQuery(event.target.value); setCurrentPage(1); }} placeholder="Search title, topic…"/></div>
-          <button className="secondary-button small-button" onClick={() => void handleEnrichMissingDetails()} disabled={metadataBusy || syncBusy || needsMetadataCount === 0}>
+        <div>
+          <span className="section-kicker">YOUR RECORD</span>
+          <h2>Problem library <span className="problem-record-count">({total})</span></h2>
+          <p className="panel-subtitle">The full record list lives here. Overview and Timeline keep their date-specific summaries.</p>
+        </div>
+        <div className="problem-library-actions">
+          <button
+            className="secondary-button small-button"
+            onClick={() => void handleEnrichMissingDetails()}
+            disabled={metadataBusy || syncBusy || needsMetadataCount === 0}
+          >
             {metadataBusy ? <RefreshCw className="spin" size={13}/> : <Search size={13}/>}
             {metadataBusy ? `Fetching ${metadataProgress.completed}/${metadataProgress.total}…` : `Fetch missing details (${needsMetadataCount})`}
           </button>
+          <button
+            className="secondary-button small-button library-toggle"
+            onClick={() => setShowProblemLibrary((visible) => !visible)}
+            aria-expanded={showProblemLibrary}
+            aria-controls="problem-library-content"
+          >
+            {showProblemLibrary ? 'Hide list' : 'Show list'}
+            <ChevronDown size={14} className={showProblemLibrary ? 'rotate-up' : ''}/>
+          </button>
         </div>
       </div>
-      {metadataBusy && <div className="metadata-progress-track"><div className="metadata-progress-fill" style={{ width: metadataProgress.total ? `${metadataProgress.completed / metadataProgress.total * 100}%` : '0%' }}/></div>}
-      <ProblemTable entries={pageEntries} onEdit={onEdit} onDelete={onDelete}/>
-      <div className="problem-pagination">
-        <span>Showing {allFiltered.length ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, allFiltered.length)} of {allFiltered.length}</span>
-        <div className="problem-pagination-actions">
-          <label>Per page
-            <select className="text-input page-size-select" value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setCurrentPage(1); }}>
-              <option value={10}>10</option><option value={20}>20</option><option value={50}>50</option>
+      {showProblemLibrary ? (
+        <div id="problem-library-content">
+          <div className="problem-list-controls">
+            <select className="text-input problem-filter-select" aria-label="Filter category" value={categoryFilter} onChange={(event) => { setCategoryFilter(event.target.value as ProblemCategory | 'All'); setCurrentPage(1); }}>
+              <option value="All">All categories</option>
+              <option value="DSA">DSA</option>
+              <option value="Database / SQL">Database / SQL</option>
+              <option value="Shell">Shell</option>
+              <option value="Other">Other</option>
             </select>
-          </label>
-          <button className="secondary-button small-button" disabled={currentPage <= 1} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}>Previous</button>
-          <span>Page {currentPage} of {pageCount}</span>
-          <button className="secondary-button small-button" disabled={currentPage >= pageCount} onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))}>Next</button>
+            <div className="search-box"><Search size={15}/><input value={query} onChange={(event) => { setQuery(event.target.value); setCurrentPage(1); }} placeholder="Search title, topic…"/></div>
+          </div>
+          {metadataBusy && <div className="metadata-progress-track"><div className="metadata-progress-fill" style={{ width: metadataProgress.total ? `${metadataProgress.completed / metadataProgress.total * 100}%` : '0%' }}/></div>}
+          <ProblemTable entries={pageEntries} onEdit={onEdit} onDelete={onDelete}/>
+          <div className="problem-pagination">
+            <span>Showing {allFiltered.length ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, allFiltered.length)} of {allFiltered.length}</span>
+            <div className="problem-pagination-actions">
+              <label>Per page
+                <select className="text-input page-size-select" value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setCurrentPage(1); }}>
+                  <option value={10}>10</option><option value={20}>20</option><option value={50}>50</option>
+                </select>
+              </label>
+              <button className="secondary-button small-button" disabled={currentPage <= 1} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}>Previous</button>
+              <span>Page {currentPage} of {pageCount}</span>
+              <button className="secondary-button small-button" disabled={currentPage >= pageCount} onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))}>Next</button>
+            </div>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="problem-library-collapsed">
+          <span>{total} saved record{total === 1 ? '' : 's'} · Expand the library when you need to search, edit, or review them.</span>
+        </div>
+      )}
     </section>
     <div className="integration-note"><div className="integration-icon"><Link2 size={17}/></div><div><strong>Problem details lookup</strong><span>Fetch missing details makes explicit, rate-limited public LeetCode metadata requests. Language is submission-specific and is not supplied by the public question metadata endpoint.</span></div><a href={data.settings.leetcodeProfile} target="_blank" rel="noreferrer">Open profile <ExternalLink size={13}/></a></div>
   </>;
