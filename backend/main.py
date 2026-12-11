@@ -271,6 +271,7 @@ async def daily_accepted_submissions(
         "day": day,
         "timezone": timezone,
         "submissions": submissions,
+        "recentSubmissions": recent,
         "fetchedCount": len(recent),
         "limit": 20,
         "limitReached": len(recent) >= 20,
