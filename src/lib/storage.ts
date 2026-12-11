@@ -485,7 +485,8 @@ export interface SyncedProblemCounts {
 }
 
 /**
- * Upsert accepted submissions by the database's existing (slug, solved_on) key.
+ * Upsert one latest accepted record per problem slug. If a local record has a stale
+ * date, syncing moves it to the accepted submission date without duplicating it.
  * Local notes, language choices and manually added topic tags are never discarded.
  */
 export async function upsertSyncedProblems(rawEntries: LeetCodeEntry[]): Promise<SyncedProblemCounts> {
@@ -497,10 +498,18 @@ export async function upsertSyncedProblems(rawEntries: LeetCodeEntry[]): Promise
 
   for (const raw of rawEntries) {
     const incoming = normalizeProblem(raw);
-    const index = working.findIndex((item) =>
+    // A synced record represents the latest accepted date for this question.
+    // Match the existing slug even when its locally entered date is stale, so
+    // syncing moves the daily-log date instead of creating a duplicate problem.
+    const exactIndex = working.findIndex((item) =>
       item.slug.toLowerCase() === incoming.slug.toLowerCase()
       && item.solvedOn === incoming.solvedOn
     );
+    const sameSlugIndexes = working
+      .map((item, itemIndex) => ({ item, itemIndex }))
+      .filter(({ item }) => item.slug.toLowerCase() === incoming.slug.toLowerCase())
+      .sort((a, b) => b.item.createdAt - a.item.createdAt);
+    const index = exactIndex >= 0 ? exactIndex : (sameSlugIndexes[0]?.itemIndex ?? -1);
 
     if (index >= 0) {
       const existing = working[index];
@@ -521,6 +530,7 @@ export async function upsertSyncedProblems(rawEntries: LeetCodeEntry[]): Promise
       });
       const changed = existing.title !== merged.title
         || existing.url !== merged.url
+        || existing.solvedOn !== merged.solvedOn
         || existing.difficulty !== merged.difficulty
         || existing.category !== merged.category
         || JSON.stringify(existing.topics) !== JSON.stringify(merged.topics)
