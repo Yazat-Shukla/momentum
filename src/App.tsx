@@ -147,8 +147,15 @@ function App() {
     const result = await fetchDailyAcceptedSubmissions(username, day, timezone);
     const entries: LeetCodeEntry[] = [];
     let metadataFailures = 0;
-
+    // The feed is sorted newest-first. Keep one latest accepted event per question,
+    // otherwise an older duplicate later in the response could move its date back.
+    const latestBySlug = new Map<string, (typeof result.recentSubmissions)[number]>();
     for (const submission of result.recentSubmissions) {
+      const slug = submission.titleSlug.toLowerCase();
+      if (!latestBySlug.has(slug)) latestBySlug.set(slug, submission);
+    }
+
+    for (const submission of latestBySlug.values()) {
       try {
         const metadata = await fetchProblemMetadata(submission.titleSlug);
         entries.push({
