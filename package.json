@@ -8,7 +8,10 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "tauri": "tauri",
-    "leetcode-api": "cd backend && .venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000"
+    "leetcode-api": "cd backend && .venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000",
+    "test:backend": "cd backend && if [ -x .venv/bin/python ]; then .venv/bin/python -m unittest discover -s tests -v; else python3 -m unittest discover -s tests -v; fi",
+    "test": "npm run test:backend",
+    "check": "npm run build && npm run test"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.0.0",

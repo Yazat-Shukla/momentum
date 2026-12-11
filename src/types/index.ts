@@ -1,6 +1,22 @@
-export type Difficulty = 'Easy' | 'Medium' | 'Hard';
+export type Difficulty = 'Easy' | 'Medium' | 'Hard' | 'Unknown';
 export type ModuleStatus = 'not_started' | 'in_progress' | 'completed';
 export type ActivityType = 'Learned' | 'Practiced' | 'Built' | 'Reviewed';
+export type ProblemCategory = 'DSA' | 'Database / SQL' | 'Shell' | 'Other';
+export type ProblemStatus = 'solved' | 'attempted';
+
+export interface LeetCodeTopic {
+  name: string;
+  slug: string;
+}
+
+export interface LeetCodeProblemMetadata {
+  questionFrontendId: string;
+  title: string;
+  titleSlug: string;
+  difficulty: Difficulty;
+  topicTags: LeetCodeTopic[];
+  isPaidOnly: boolean;
+}
 
 export interface LeetCodeEntry {
   id: string;
@@ -9,7 +25,21 @@ export interface LeetCodeEntry {
   url: string;
   difficulty: Difficulty;
   solvedOn: string;
+  createdAt: number;
+  status: ProblemStatus;
   notes: string;
+  category: ProblemCategory;
+  topics: string[];
+  language: string;
+  questionFrontendId: string | null;
+  isPaidOnly: boolean;
+}
+
+export interface RoadmapSubtopic {
+  id: string;
+  title: string;
+  completed: boolean;
+  completedAt?: number;
 }
 
 export interface LearningModule {
@@ -19,6 +49,9 @@ export interface LearningModule {
   description: string;
   status: ModuleStatus;
   position: number;
+  subtopics?: RoadmapSubtopic[];
+  resources?: string[];
+  lastStudiedAt?: number;
 }
 
 export interface LearningLog {
@@ -28,6 +61,7 @@ export interface LearningLog {
   activityType: ActivityType;
   minutes: number;
   logDate: string;
+  createdAt: number;
   notes: string;
 }
 

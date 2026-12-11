@@ -8,6 +8,9 @@ export interface LeetCodeProfileStats {
     hard: number;
   };
   streak: number;
+  totalActiveDays: number;
+  /** Unix timestamp (seconds) -> submission count for that calendar day. */
+  submissionCalendar: Record<string, number>;
   tagCounts: Record<string, number>;
   /** ISO timestamp written when the snapshot was refreshed. */
   lastSynced: string;
@@ -29,3 +32,26 @@ export class LeetCodeApiError extends Error {
     this.stale = stale;
   }
 }
+
+export interface RecentAcceptedSubmission {
+  id: string;
+  title: string;
+  titleSlug: string;
+  /** Unix timestamp in seconds, as returned by LeetCode. */
+  timestamp: number;
+}
+
+export interface RecentAcceptedSubmissionResult {
+  username: string;
+  submissions: RecentAcceptedSubmission[];
+  limit: number;
+  limitReached: boolean;
+}
+
+export interface DailyAcceptedSubmissionResult extends RecentAcceptedSubmissionResult {
+  day: string;
+  timezone: string;
+  fetchedCount: number;
+  recentSubmissions: RecentAcceptedSubmission[];
+}
+

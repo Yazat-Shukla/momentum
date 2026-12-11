@@ -2,14 +2,17 @@
 
 A local-first desktop learning tracker focused on:
 
-- Three unique accepted LeetCode problems per day.
-- A resume-derived GenAI learning roadmap, starting at **Python Advanced**.
-- Date-wise learning-session logs (Learned / Practiced / Built / Reviewed).
-- A history timeline, weekly learning-time view, and JSON backup/restore.
+- A configurable daily target for accepted DSA problems; attempted and non-DSA entries are tracked separately.
+- LeetCode metadata lookup (single and bulk), editable problem records, topic tags, language, category and solved/attempted status.
+- A paginated, searchable problem history with category filters and configurable page sizes.
+- User-triggered selected-day accepted-submission sync, timezone-aware daily DSA counting, and idempotent updates of existing problem dates.
+- A resume-derived GenAI learning roadmap with editable subtopics, progress and last-studied dates.
+- Date-wise learning-session logs (Learned / Practiced / Built / Reviewed), with edit support.
+- Chronological daily timelines, weekly/monthly DSA analytics, and versioned JSON backup/restore.
 
 ## Current LeetCode integration boundary
 
-The supplied profile URL (`https://leetcode.com/u/Yazat_Shukla/`) is saved as a quick link. This MVP does **not** scrape LeetCode or call its undocumented GraphQL endpoint. LeetCode's Terms of Service prohibit crawling, scraping, and spidering. Problems are logged locally after an Accepted verdict. A future sync should only be added if LeetCode provides an approved/documented method or an allowed export workflow.
+Momentum uses user-triggered requests to LeetCode's undocumented public GraphQL endpoint, using plain `requests` without browser cookies or authentication. The profile snapshot is fetched only when the user presses **Refresh now**, and problem metadata is fetched only after the user presses **Find details** or **Fetch missing details**. The LeetCode tracker can also sync accepted submissions for a selected local date from LeetCode's recent accepted-submission feed. This public feed is limited to the latest 20 accepted submissions; older history is not paginated by this integration. Each synced item is enriched with question metadata before it is saved. The endpoint is undocumented, may be blocked or changed, and is not guaranteed to remain available. Problem metadata responses are cached in the local API process to avoid duplicate requests; profile snapshots are stored locally and are refreshed only by explicit user action. Failures are surfaced in the UI; existing saved snapshots and manually logged entries are preserved. Daily Accepted-solve history remains local to Momentum. The local API uses POST for actions that refresh or fetch upstream data.
 
 ## Requirements
 
@@ -51,7 +54,43 @@ npm run tauri dev
 
 The Tauri build stores the app database in the app data directory as `momentum.db` using SQLite. The frontend uses the same interface in browser preview mode and desktop mode.
 
-Build a distributable package:
+### One-click local install on Fedora
+
+From the repository root, run:
+
+```bash
+bash scripts/install-fedora.sh
+```
+
+The installer:
+- Builds the release Tauri executable without creating a system package.
+- Installs the executable under `~/.local/opt/momentum`.
+- Creates a dedicated Python virtual environment for the local FastAPI service and installs `backend/requirements.txt`.
+- Installs a launcher at `~/.local/bin/momentum` and a GNOME application entry at `~/.local/share/applications/momentum.desktop`.
+
+After installation, open the GNOME app grid, search for **Momentum**, and launch it. The launcher starts the API on `127.0.0.1:8000`, waits for its health endpoint, then opens the desktop app. The API is stopped when the app closes if this launcher started it. A lock prevents duplicate launches.
+
+The app's LeetCode API snapshot is stored under `~/.local/share/momentum`; runtime logs are under `~/.local/state/momentum`. The Tauri SQLite database remains in Tauri's application data directory. Opening Momentum does not automatically refresh LeetCode; use the in-app refresh button. The local API binds only to loopback.
+
+To update the installed app after pulling new source changes, run the installer again:
+
+```bash
+bash scripts/install-fedora.sh
+```
+
+Uninstall the app while preserving local data:
+
+```bash
+bash scripts/uninstall-fedora.sh
+```
+
+To also remove the local API snapshot and logs:
+
+```bash
+bash scripts/uninstall-fedora.sh --remove-data
+```
+
+Build a distributable package instead of a per-user desktop install:
 
 ```bash
 npm run tauri build
@@ -63,11 +102,31 @@ The GenAI roadmap is seeded from the attached internship-resume skill areas: Pyt
 
 Python Advanced is set to **In progress** because that is the user's stated current learning position. Other modules start as **Not started**.
 
-## MVP limitations / next increments
+## Validation and regression checks
 
-- No live LeetCode sync (see policy note above); manual logging is available.
-- No background scheduled reminders yet.
+Install the backend requirements, then run:
+
+```bash
+npm ci
+npm run build
+npm run test
+```
+
+The backend regression suite uses Python's standard-library `unittest` runner. GitHub Actions runs the frontend build and backend suite for branch pushes and pull requests.
+
+## Data integrity
+
+- Existing SQLite databases are upgraded in place; existing problems remain solved DSA records unless edited.
+- Versioned backup files include a schema version and export timestamp.
+- Import validates the complete backup and previews problem/category counts before touching current records. A recovery copy must be saved first; incoming rows are staged and applied through a single SQLite trigger statement, then read back to verify record counts and IDs before success is reported.
+- Problem and learning-session edits preserve their original creation timestamps; the timeline sorts both record types chronologically.
+- LeetCode profile and problem metadata are optional integrations. Local learning records remain usable when LeetCode is unavailable.
+
+## Current limitations
+
+- LeetCode uses an undocumented public GraphQL endpoint. It can break or reject requests; Momentum does not attempt to bypass access controls.
+- Recent accepted-submission sync is limited to LeetCode's latest 20 accepted submissions. Use the selected-day sync soon after solving; older history must be imported separately.
+- Question metadata does not include the programming language used for a submission; language stays blank unless supplied manually.
 - No multi-device sync or cloud account.
 - Study sessions are logged manually; time is not inferred from computer activity.
-
-Suggested next release: native daily reminders, an optional user-selected import file format, a focus timer, and expanded date-range analytics.
+- There are no background reminders or automatic cross-device backups yet. Export a backup periodically and keep it somewhere outside the laptop.

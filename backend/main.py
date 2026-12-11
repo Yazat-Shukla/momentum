@@ -12,7 +12,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 import cache
-from leetcode import LeetCodeClient, UpstreamUnavailable, UserNotFound
+from leetcode import LeetCodeClient, UpstreamUnavailable, UserNotFound, filter_accepted_submissions_for_day
+from problem_meta import (
+    ProblemNotFound as ProblemMetaNotFound,
+    UpstreamUnavailable as ProblemMetaUnavailable,
+    fetch_problem_meta,
+)
 
 # One upstream attempt per explicit refresh click. The client still applies a
 # small minimum interval to avoid accidental rapid repeat requests.
@@ -41,7 +46,7 @@ app = FastAPI(title="Momentum Stats API", version="0.2.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=DEFAULT_ORIGINS,
-    allow_methods=["GET", "DELETE"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["*"],
 )
 
@@ -52,12 +57,18 @@ class Difficulty(BaseModel):
     hard: int = 0
 
 
+class ProblemMetaRequest(BaseModel):
+    url: str = Field(..., min_length=1, max_length=500)
+
+
 class StatsResponse(BaseModel):
     username: str
     ranking: int = 0
     totalSolved: int = 0
     difficulty: Difficulty = Field(default_factory=Difficulty)
-    streak: int = 0
+    streak: int = 0  # LeetCode's all-time maximum streak.
+    totalActiveDays: int = 0
+    submissionCalendar: dict[str, int] = Field(default_factory=dict)
     tagCounts: dict[str, int] = Field(default_factory=dict)
     # Exact local timestamp saved at refresh time, not recalculated on reads.
     lastSynced: str
@@ -93,6 +104,23 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any]:
     else:
         calendar = {}
 
+    submission_calendar_value = calendar.get("submissionCalendar") or {}
+    if isinstance(submission_calendar_value, str):
+        try:
+            submission_calendar = json.loads(submission_calendar_value)
+        except ValueError:
+            submission_calendar = {}
+    elif isinstance(submission_calendar_value, dict):
+        submission_calendar = submission_calendar_value
+    else:
+        submission_calendar = {}
+
+    normalized_calendar = {
+        str(timestamp): int(count)
+        for timestamp, count in submission_calendar.items()
+        if str(timestamp).isdigit()
+    }
+
     return {
         "username": raw.get("username") or "",
         "ranking": int(profile.get("ranking") or 0),
@@ -103,6 +131,8 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any]:
             "hard": counts.get("Hard", 0),
         },
         "streak": int(calendar.get("streak") or 0),
+        "totalActiveDays": int(calendar.get("totalActiveDays") or 0),
+        "submissionCalendar": normalized_calendar,
         "tagCounts": tags,
         "lastSynced": datetime.now().astimezone().isoformat(timespec="seconds"),
     }
@@ -138,23 +168,8 @@ async def refresh_user(username: str) -> dict[str, Any]:
         _inflight.pop(key, None)
 
 
-@app.get("/api/users/{username}/stats", response_model=StatsResponse)
-async def get_stats(
-    username: str,
-    response: Response,
-    refresh: bool = Query(False),
-):
-    clean_username = validate_username(username)
+async def _refresh_profile_snapshot(clean_username: str, response: Response) -> dict[str, Any]:
     snapshot = cache.get(clean_username)
-
-    # Read-only path: opening the LeetCode page never contacts LeetCode.
-    if not refresh:
-        if snapshot is None:
-            raise HTTPException(status_code=404, detail={"code": "no_snapshot"})
-        response.headers["X-Snapshot"] = "cached"
-        return snapshot
-
-    # Manual refresh path: only this branch makes an upstream request.
     try:
         payload = await refresh_user(clean_username)
     except UserNotFound as exc:
@@ -171,9 +186,96 @@ async def get_stats(
                 "stale": snapshot,
             },
         ) from exc
-
     response.headers["X-Snapshot"] = "fresh"
     return payload
+
+
+@app.get("/api/users/{username}/stats", response_model=StatsResponse)
+async def get_stats(
+    username: str,
+    response: Response,
+    refresh: bool = Query(False, deprecated=True),
+):
+    clean_username = validate_username(username)
+    if refresh:
+        # Backward compatibility for older desktop builds. New builds use POST /refresh.
+        return await _refresh_profile_snapshot(clean_username, response)
+
+    snapshot = cache.get(clean_username)
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail={"code": "no_snapshot"})
+    response.headers["X-Snapshot"] = "cached"
+    return snapshot
+
+
+@app.post("/api/users/{username}/stats/refresh", response_model=StatsResponse)
+async def refresh_stats(username: str, response: Response):
+    """Explicit user-triggered profile refresh; opening the page remains read-only."""
+    return await _refresh_profile_snapshot(validate_username(username), response)
+
+
+@app.post("/api/users/{username}/submissions/recent")
+async def recent_accepted_submissions(username: str):
+    """Fetch the public recent accepted-submission feed after an explicit user action."""
+    clean_username = validate_username(username)
+    try:
+        submissions = await client.fetch_recent_accepted(clean_username, limit=20)
+    except UserNotFound as exc:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "user_not_found", "message": str(exc)},
+        ) from exc
+    except UpstreamUnavailable as exc:
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "upstream_failed", "message": str(exc)},
+        ) from exc
+
+    return {
+        "username": clean_username,
+        "submissions": submissions,
+        "limit": 20,
+        "limitReached": len(submissions) >= 20,
+    }
+
+
+@app.post("/api/users/{username}/submissions/daily")
+async def daily_accepted_submissions(
+    username: str,
+    day: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    timezone: str = Query("UTC", min_length=1, max_length=80),
+):
+    """Return recent accepted submissions for one local day, in the user's timezone."""
+    clean_username = validate_username(username)
+    try:
+        recent = await client.fetch_recent_accepted(clean_username, limit=20)
+        submissions = filter_accepted_submissions_for_day(recent, day, timezone)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "invalid_day_or_timezone", "message": str(exc)},
+        ) from exc
+    except UserNotFound as exc:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "user_not_found", "message": str(exc)},
+        ) from exc
+    except UpstreamUnavailable as exc:
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "upstream_failed", "message": str(exc)},
+        ) from exc
+
+    return {
+        "username": clean_username,
+        "day": day,
+        "timezone": timezone,
+        "submissions": submissions,
+        "recentSubmissions": recent,
+        "fetchedCount": len(recent),
+        "limit": 20,
+        "limitReached": len(recent) >= 20,
+    }
 
 
 @app.delete("/api/users/{username}/stats", status_code=204)
@@ -183,6 +285,28 @@ async def clear_snapshot(username: str):
         raise HTTPException(status_code=404, detail={"code": "no_snapshot"})
     return Response(status_code=204)
 
+
+
+@app.post("/api/problems/meta")
+async def get_problem_meta(request: ProblemMetaRequest):
+    """Fetch problem metadata only after an explicit Find Details action."""
+    try:
+        return await fetch_problem_meta(request.url)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "bad_slug", "message": str(exc)},
+        ) from exc
+    except ProblemMetaNotFound as exc:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "problem_not_found", "message": str(exc)},
+        ) from exc
+    except ProblemMetaUnavailable as exc:
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "upstream_failed", "message": str(exc)},
+        ) from exc
 
 @app.get("/health")
 async def health():
