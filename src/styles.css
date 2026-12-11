@@ -480,12 +480,6 @@ select.text-input {
   outline: 1px solid #d5c7ff;
   outline-offset: 2px;
 }
-.lc-heatmap-day.is-future {
-  color: #646a80;
-  background: rgba(58,62,81,.16);
-  border: 1px dashed rgba(105,110,137,.23);
-  opacity: .62;
-}
 .lc-heatmap-day.level-0,
 .lc-heatmap-swatch.level-0 { background: rgba(65,68,91,.42); }
 .lc-heatmap-day.level-1,
@@ -496,6 +490,12 @@ select.text-input {
 .lc-heatmap-swatch.level-3 { background: rgba(139,91,229,.74); }
 .lc-heatmap-day.level-4,
 .lc-heatmap-swatch.level-4 { background: linear-gradient(145deg,#b69cff,#8158d6); }
+.lc-heatmap-day.is-future {
+  color: #646a80;
+  background: rgba(58,62,81,.16);
+  border: 1px dashed rgba(105,110,137,.23);
+  opacity: .62;
+}
 .lc-heatmap-hint {
   margin: 12px 0 0;
   color: #777d94;
