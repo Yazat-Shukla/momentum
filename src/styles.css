@@ -694,3 +694,117 @@ select.text-input {
   color: #a99cff;
   font-size: 9px;
 }
+
+
+/* LeetCode history controls and daily sync */
+.daily-sync-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.problem-list-heading {
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.problem-record-count {
+  color: #858aa0;
+  font-size: 12px;
+  font-weight: 500;
+}
+.problem-list-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.problem-filter-select {
+  width: auto;
+  min-width: 135px;
+  padding: 8px 10px;
+  font-size: 11px;
+}
+.problem-list-controls .search-box {
+  width: 190px;
+}
+.metadata-progress-track {
+  height: 4px;
+  width: 100%;
+  background: #292d40;
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 0 0 10px;
+}
+.metadata-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #8575dc, #aa9bff);
+  border-radius: inherit;
+  transition: width .2s ease;
+}
+.problem-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 4px 2px;
+  color: #85899e;
+  font-size: 10px;
+}
+.problem-pagination-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.problem-pagination-actions label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.page-size-select {
+  width: 66px;
+  padding: 6px 7px;
+  font-size: 10px;
+}
+.daily-sync-controls .date-input {
+  min-width: 135px;
+}
+@media (max-width: 760px) {
+  .daily-sync-controls {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .problem-list-controls {
+    width: 100%;
+    justify-content: stretch;
+  }
+  .problem-filter-select,
+  .problem-list-controls .search-box {
+    flex: 1 1 140px;
+    width: 100%;
+  }
+  .problem-list-controls .secondary-button {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+  .problem-pagination {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .problem-pagination-actions {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 420px) {
+  .daily-sync-controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .daily-sync-controls .date-input,
+  .daily-sync-controls .secondary-button {
+    width: 100%;
+  }
+}
