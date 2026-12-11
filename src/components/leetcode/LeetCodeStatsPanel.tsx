@@ -272,9 +272,9 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
                       <span>More</span>
                     </div>
                   </div>
-                  <div className="lc-heatmap-grid" role="grid" aria-label={`Daily LeetCode submissions for ${currentMonthLabel}`}>
+                  <div className="lc-heatmap-grid" role="group" aria-label={`Daily LeetCode submissions for ${currentMonthLabel}`}>
                     {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((weekday) => (
-                      <span className="lc-heatmap-weekday" role="columnheader" key={weekday}>{weekday}</span>
+                      <span className="lc-heatmap-weekday" key={weekday}>{weekday}</span>
                     ))}
                     {Array.from({ length: firstWeekday }, (_, index) => (
                       <span className="lc-heatmap-placeholder" aria-hidden="true" key={`leading-${index}`}/>
@@ -288,7 +288,7 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
                         <div
                           key={day.key}
                           className={`lc-heatmap-day level-${level}${isFuture ? ' is-future' : ''}${day.day === now.getDate() ? ' is-today' : ''}`}
-                          role="gridcell"
+                          role="img"
                           title={description}
                           aria-label={description}
                         >
