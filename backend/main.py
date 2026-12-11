@@ -242,7 +242,7 @@ async def recent_accepted_submissions(username: str):
 @app.post("/api/users/{username}/submissions/daily")
 async def daily_accepted_submissions(
     username: str,
-    day: str = Query(..., pattern=r"^\\d{4}-\\d{2}-\\d{2}$"),
+    day: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"),
     timezone: str = Query("UTC", min_length=1, max_length=80),
 ):
     """Return recent accepted submissions for one local day, in the user's timezone."""
