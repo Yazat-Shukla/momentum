@@ -1,4 +1,4 @@
-import type { LeetCodeProfileStats, LeetCodeStatsResult, RecentAcceptedSubmissionResult } from '../types/leetcode';
+import type { DailyAcceptedSubmissionResult, LeetCodeProfileStats, LeetCodeStatsResult, RecentAcceptedSubmissionResult } from '../types/leetcode';
 import { LeetCodeApiError } from '../types/leetcode';
 
 const API_BASE = (import.meta.env.VITE_LEETCODE_API_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
@@ -158,6 +158,75 @@ export async function fetchRecentAcceptedSubmissions(username: string): Promise<
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
       throw new Error('Recent submissions lookup timed out. Check the Momentum API and try again.');
+    }
+    if (error instanceof TypeError) {
+      throw new Error('Cannot reach the Momentum stats API. Start it with: npm run leetcode-api');
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+/** Fetch accepted submissions for one selected local calendar date. */
+export async function fetchDailyAcceptedSubmissions(
+  username: string,
+  day: string,
+  timezone: string,
+): Promise<DailyAcceptedSubmissionResult> {
+  const safeUsername = encodeURIComponent(username);
+  const params = new URLSearchParams({ day, timezone });
+  const endpoint = new URL(`${API_BASE}/api/users/${safeUsername}/submissions/daily?${params.toString()}`);
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 35_000);
+  try {
+    const response = await fetch(endpoint, { method: 'POST', signal: controller.signal });
+    const body = await response.json().catch(() => ({})) as Record<string, unknown>;
+    if (!response.ok) {
+      const detail = body.detail && typeof body.detail === 'object'
+        ? body.detail as Record<string, unknown>
+        : {};
+      throw new LeetCodeApiError(
+        typeof detail.message === 'string' ? detail.message : `Daily submissions lookup failed (HTTP ${response.status}).`,
+        typeof detail.code === 'string' ? detail.code : undefined,
+      );
+    }
+
+    if (
+      typeof body.username !== 'string'
+      || typeof body.day !== 'string'
+      || typeof body.timezone !== 'string'
+      || typeof body.fetchedCount !== 'number'
+      || typeof body.limit !== 'number'
+      || typeof body.limitReached !== 'boolean'
+      || !Array.isArray(body.submissions)
+    ) {
+      throw new LeetCodeApiError('The daily submissions API returned an unexpected response.');
+    }
+
+    const submissions = body.submissions.filter((item): item is RecentAcceptedSubmissionResult['submissions'][number] => {
+      if (!item || typeof item !== 'object') return false;
+      const row = item as Record<string, unknown>;
+      return typeof row.id === 'string'
+        && typeof row.title === 'string'
+        && typeof row.titleSlug === 'string'
+        && typeof row.timestamp === 'number'
+        && Number.isFinite(row.timestamp)
+        && row.timestamp > 0;
+    });
+
+    return {
+      username: body.username,
+      day: body.day,
+      timezone: body.timezone,
+      fetchedCount: body.fetchedCount,
+      limit: body.limit,
+      limitReached: body.limitReached,
+      submissions,
+    };
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new Error('Daily submissions lookup timed out. Check the Momentum API and try again.');
     }
     if (error instanceof TypeError) {
       throw new Error('Cannot reach the Momentum stats API. Start it with: npm run leetcode-api');
