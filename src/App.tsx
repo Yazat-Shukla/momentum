@@ -148,7 +148,7 @@ function App() {
     const entries: LeetCodeEntry[] = [];
     let metadataFailures = 0;
 
-    for (const submission of result.submissions) {
+    for (const submission of result.recentSubmissions) {
       try {
         const metadata = await fetchProblemMetadata(submission.titleSlug);
         entries.push({
@@ -176,6 +176,7 @@ function App() {
     await refresh();
     return {
       fetched: result.submissions.length,
+      checked: result.fetchedCount,
       added: counts.added,
       updated: counts.updated,
       unchanged: counts.unchanged,
@@ -371,7 +372,7 @@ function LeetCodePage({ data, selectedDate, setSelectedDate, onAdd, onEdit, onDe
   onEdit: (entry: LeetCodeEntry) => void;
   onDelete: (id: string) => void;
   onSyncSelectedDay: (day: string) => Promise<{
-    fetched: number; added: number; updated: number; unchanged: number;
+    fetched: number; checked: number; added: number; updated: number; unchanged: number;
     metadataFailures: number; limitReached: boolean;
   }>;
   onEnrichMissingDetails: (reportProgress: (completed: number, total: number) => void) => Promise<{
@@ -436,7 +437,7 @@ function LeetCodePage({ data, selectedDate, setSelectedDate, onAdd, onEdit, onDe
     try {
       const result = await onSyncSelectedDay(selectedDate);
       const pieces = [
-        `Found ${result.fetched} accepted submission(s)`,
+        `Found ${result.fetched} submission(s) on this date; reconciled ${result.checked} recent accepted submission(s)`,
         `${result.added} added`,
         `${result.updated} updated`,
         `${result.unchanged} unchanged`,
