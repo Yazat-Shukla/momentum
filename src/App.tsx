@@ -7,12 +7,13 @@ import {
   Target, Trash2, X, Clock3, NotebookPen, Sparkles, Pencil,
 } from 'lucide-react';
 import type { ActivityType, AppState, Difficulty, LearningLog, LearningModule, LeetCodeEntry, ModuleStatus, ProblemCategory, ProblemStatus, RoadmapSubtopic } from './types';
-import { addLearningLog, addProblem, deleteLearningLog, deleteProblem, exportState, importState, loadState, saveSettings, updateLearningLog, updateModuleResources, updateModuleStatus, updateModuleSubtopics, updateProblem, validateAppState } from './lib/storage';
+import { addLearningLog, addProblem, deleteLearningLog, deleteProblem, exportState, importState, loadState, saveSettings, upsertSyncedProblems, updateLearningLog, updateModuleResources, updateModuleStatus, updateModuleSubtopics, updateProblem, validateAppState } from './lib/storage';
 import { formatDuration, makeId, slugFromTitle } from './lib/helpers';
 import { localDateKey, prettyDate, shortDate } from './lib/date';
 import './styles.css';
 import LeetCodeStatsPanel from './components/leetcode/LeetCodeStatsPanel';
 import { fetchProblemMetadata, suggestProblemCategory } from './services/problemMetaService';
+import { fetchDailyAcceptedSubmissions, usernameFromProfileUrl } from './services/leetcodeService';
 
 type Page = 'overview' | 'leetcode' | 'roadmap' | 'timeline' | 'settings';
 
@@ -138,6 +139,90 @@ function App() {
   const onUpdateResources = (id: string, resources: string[]) =>
     runMutation(() => updateModuleResources(id, resources), 'Roadmap resources updated.');
 
+  const onSyncSelectedDay = async (day: string) => {
+    if (!data) throw new Error('Momentum is still loading.');
+    const username = usernameFromProfileUrl(data.settings.leetcodeProfile);
+    if (!username) throw new Error('Save a valid LeetCode profile URL in Settings before syncing.');
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const result = await fetchDailyAcceptedSubmissions(username, day, timezone);
+    const entries: LeetCodeEntry[] = [];
+    let metadataFailures = 0;
+
+    for (const submission of result.submissions) {
+      try {
+        const metadata = await fetchProblemMetadata(submission.titleSlug);
+        entries.push({
+          id: makeId(),
+          title: metadata.title,
+          slug: metadata.titleSlug,
+          url: `https://leetcode.com/problems/${metadata.titleSlug}/`,
+          difficulty: metadata.difficulty,
+          solvedOn: localDateKey(new Date(submission.timestamp * 1000)),
+          createdAt: submission.timestamp * 1000,
+          status: 'solved',
+          notes: `Synced from LeetCode accepted submissions (submission ${submission.id}).`,
+          category: metadata.topicTags.length ? suggestProblemCategory(metadata.topicTags) : 'Other',
+          topics: metadata.topicTags.map((tag) => tag.name),
+          language: '',
+          questionFrontendId: metadata.questionFrontendId,
+          isPaidOnly: metadata.isPaidOnly,
+        });
+      } catch {
+        metadataFailures += 1;
+      }
+    }
+
+    const counts = await upsertSyncedProblems(entries);
+    await refresh();
+    return {
+      fetched: result.submissions.length,
+      added: counts.added,
+      updated: counts.updated,
+      unchanged: counts.unchanged,
+      metadataFailures,
+      limitReached: result.limitReached,
+    };
+  };
+
+  const onEnrichMissingDetails = async (
+    reportProgress: (completed: number, total: number) => void,
+  ) => {
+    if (!data) throw new Error('Momentum is still loading.');
+    const candidates = data.problems.filter((item) =>
+      item.topics.length === 0
+      || !item.questionFrontendId
+      || item.difficulty === 'Unknown'
+      || item.category === 'Other'
+    );
+    let updated = 0;
+    let failed = 0;
+
+    for (let index = 0; index < candidates.length; index += 1) {
+      const item = candidates[index];
+      try {
+        const metadata = await fetchProblemMetadata(item.slug);
+        await updateProblem({
+          ...item,
+          title: metadata.title,
+          slug: metadata.titleSlug,
+          url: `https://leetcode.com/problems/${metadata.titleSlug}/`,
+          difficulty: metadata.difficulty,
+          category: metadata.topicTags.length ? suggestProblemCategory(metadata.topicTags) : item.category,
+          topics: metadata.topicTags.length ? metadata.topicTags.map((tag) => tag.name) : item.topics,
+          questionFrontendId: metadata.questionFrontendId,
+          isPaidOnly: metadata.isPaidOnly,
+        });
+        updated += 1;
+      } catch {
+        failed += 1;
+      }
+      reportProgress(index + 1, candidates.length);
+    }
+
+    await refresh();
+    return { total: candidates.length, updated, failed };
+  };
+
   if (loading || !data) return <div className="loading-screen"><div className="brand-mark large">M</div><span>Opening your learning workspace…</span></div>;
 
   return (
@@ -175,7 +260,7 @@ function App() {
 
         <div className="page-content">
           {page === 'overview' && <OverviewPage data={data} setPage={setPage} onAddProblem={() => openProblemEditor()} onOpenLog={() => openLearningLogEditor()} onEditProblem={openProblemEditor} onEditLog={openLearningLogEditor} onDeleteProblem={(id) => runMutation(() => deleteProblem(id), 'Problem removed.')} onDeleteLog={(id) => runMutation(() => deleteLearningLog(id), 'Learning log removed.')} />}
-          {page === 'leetcode' && <LeetCodePage data={data} selectedDate={selectedDate} setSelectedDate={setSelectedDate} onAdd={() => openProblemEditor()} onEdit={openProblemEditor} onDelete={(id) => runMutation(() => deleteProblem(id), 'Problem removed.')} />}
+          {page === 'leetcode' && <LeetCodePage data={data} selectedDate={selectedDate} setSelectedDate={setSelectedDate} onAdd={() => openProblemEditor()} onEdit={openProblemEditor} onDelete={(id) => runMutation(() => deleteProblem(id), 'Problem removed.')} onSyncSelectedDay={onSyncSelectedDay} onEnrichMissingDetails={onEnrichMissingDetails} />}
           {page === 'roadmap' && <RoadmapPage data={data} onStatusChange={(id, status) => runMutation(() => updateModuleStatus(id, status), 'Roadmap updated.')} onSubtopicsChange={onUpdateSubtopics} onResourcesChange={onUpdateResources} onLog={(id) => openLearningLogEditor(undefined, id)} />}
           {page === 'timeline' && <TimelinePage data={data} selectedDate={selectedDate} setSelectedDate={setSelectedDate} onAddProblem={() => openProblemEditor()} onAddLog={() => openLearningLogEditor()} onEditProblem={openProblemEditor} onEditLog={openLearningLogEditor} onDeleteProblem={(id) => runMutation(() => deleteProblem(id), 'Problem removed.')} onDeleteLog={(id) => runMutation(() => deleteLearningLog(id), 'Learning log removed.')} />}
           {page === 'settings' && <SettingsPage data={data} onSave={(settings) => runMutation(() => saveSettings(settings), 'Settings saved.')} onImport={async (state) => runMutation(async () => {
