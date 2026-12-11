@@ -729,6 +729,32 @@ select.text-input {
 .problem-list-controls .search-box {
   width: 190px;
 }
+.problem-library-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.problem-library-actions .secondary-button {
+  white-space: nowrap;
+}
+.library-toggle svg {
+  transition: transform .16s ease;
+}
+.library-toggle svg.rotate-up {
+  transform: rotate(180deg);
+}
+.problem-list-controls {
+  margin: 12px 0;
+}
+.problem-library-collapsed {
+  border-top: 1px solid rgba(54,57,74,.55);
+  padding: 13px 2px 3px;
+  color: #85899e;
+  font-size: 10.5px;
+  line-height: 1.5;
+}
 .metadata-progress-track {
   height: 4px;
   width: 100%;
