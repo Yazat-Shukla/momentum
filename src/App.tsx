@@ -192,7 +192,6 @@ function App() {
       item.topics.length === 0
       || !item.questionFrontendId
       || item.difficulty === 'Unknown'
-      || item.category === 'Other'
     );
     let updated = 0;
     let failed = 0;
@@ -207,7 +206,11 @@ function App() {
           slug: metadata.titleSlug,
           url: `https://leetcode.com/problems/${metadata.titleSlug}/`,
           difficulty: metadata.difficulty,
-          category: metadata.topicTags.length ? suggestProblemCategory(metadata.topicTags) : item.category,
+          category: metadata.topicTags.some((tag) => tag.slug.toLowerCase() === 'database')
+            ? 'Database / SQL'
+            : metadata.topicTags.some((tag) => tag.slug.toLowerCase() === 'shell')
+              ? 'Shell'
+              : item.category,
           topics: metadata.topicTags.length ? metadata.topicTags.map((tag) => tag.name) : item.topics,
           questionFrontendId: metadata.questionFrontendId,
           isPaidOnly: metadata.isPaidOnly,
