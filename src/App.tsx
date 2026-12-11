@@ -360,9 +360,20 @@ function OverviewPage({ data, setPage, onAddProblem, onOpenLog, onEditProblem, o
   </>;
 }
 
-function LeetCodePage({ data, selectedDate, setSelectedDate, onAdd, onEdit, onDelete }: {
-  data: AppState; selectedDate: string; setSelectedDate: (date: string) => void;
-  onAdd: () => void; onEdit: (entry: LeetCodeEntry) => void; onDelete: (id: string) => void;
+function LeetCodePage({ data, selectedDate, setSelectedDate, onAdd, onEdit, onDelete, onSyncSelectedDay, onEnrichMissingDetails }: {
+  data: AppState;
+  selectedDate: string;
+  setSelectedDate: (date: string) => void;
+  onAdd: () => void;
+  onEdit: (entry: LeetCodeEntry) => void;
+  onDelete: (id: string) => void;
+  onSyncSelectedDay: (day: string) => Promise<{
+    fetched: number; added: number; updated: number; unchanged: number;
+    metadataFailures: number; limitReached: boolean;
+  }>;
+  onEnrichMissingDetails: (reportProgress: (completed: number, total: number) => void) => Promise<{
+    total: number; updated: number; failed: number;
+  }>;
 }) {
   const allDateEntries = data.problems.filter((item) => item.solvedOn === selectedDate);
   const entries = allDateEntries.filter((item) => item.category === 'DSA' && item.status === 'solved');
@@ -375,11 +386,25 @@ function LeetCodePage({ data, selectedDate, setSelectedDate, onAdd, onEdit, onDe
     'Other': data.problems.filter((item) => item.category === 'Other').length,
   };
   const [query, setQuery] = useState('');
-  const search = query.toLowerCase();
+  const [categoryFilter, setCategoryFilter] = useState<ProblemCategory | 'All'>('All');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncMessage, setSyncMessage] = useState('');
+  const [metadataBusy, setMetadataBusy] = useState(false);
+  const [metadataProgress, setMetadataProgress] = useState({ completed: 0, total: 0 });
+  const search = query.trim().toLowerCase();
   const allFiltered = data.problems.filter((item) =>
-    [item.title, item.difficulty, item.category, item.language, item.status, ...item.topics]
+    (categoryFilter === 'All' || item.category === categoryFilter)
+    && [item.title, item.difficulty, item.category, item.language, item.status, ...item.topics]
       .some((value) => value.toLowerCase().includes(search))
   );
+  const pageCount = Math.max(1, Math.ceil(allFiltered.length / pageSize));
+  const pageEntries = allFiltered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  useEffect(() => {
+    if (currentPage > pageCount) setCurrentPage(pageCount);
+  }, [currentPage, pageCount]);
+
   const today = localDateKey();
   const weekStart = new Date(); weekStart.setHours(0, 0, 0, 0); weekStart.setDate(weekStart.getDate() - 6);
   const weekStartKey = localDateKey(weekStart);
@@ -397,6 +422,48 @@ function LeetCodePage({ data, selectedDate, setSelectedDate, onAdd, onEdit, onDe
     }, {});
   const topicSummary = Object.entries(topicCounts).sort((a, b) => b[1] - a[1]).slice(0, 8);
   const dailyPercent = Math.min(100, Math.round(entries.length / data.settings.dailyTarget * 100));
+  const needsMetadataCount = data.problems.filter((item) =>
+    item.topics.length === 0 || !item.questionFrontendId || item.difficulty === 'Unknown' || item.category === 'Other'
+  ).length;
+
+  const handleSyncSelectedDay = async () => {
+    if (syncBusy || metadataBusy) return;
+    setSyncBusy(true);
+    setSyncMessage('');
+    try {
+      const result = await onSyncSelectedDay(selectedDate);
+      const pieces = [
+        `Found ${result.fetched} accepted submission(s)`,
+        `${result.added} added`,
+        `${result.updated} updated`,
+        `${result.unchanged} unchanged`,
+      ];
+      if (result.metadataFailures) pieces.push(`${result.metadataFailures} metadata lookup(s) failed`);
+      if (result.limitReached) pieces.push('LeetCode returned its 20-item recent-feed limit');
+      setSyncMessage(pieces.join(' · '));
+    } catch (error) {
+      setSyncMessage(error instanceof Error ? error.message : 'Could not sync this date.');
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handleEnrichMissingDetails = async () => {
+    if (metadataBusy || syncBusy || needsMetadataCount === 0) return;
+    setMetadataBusy(true);
+    setMetadataProgress({ completed: 0, total: needsMetadataCount });
+    setSyncMessage('');
+    try {
+      const result = await onEnrichMissingDetails((completed, totalCount) =>
+        setMetadataProgress({ completed, total: totalCount })
+      );
+      setSyncMessage(`Question details updated for ${result.updated} of ${result.total} records${result.failed ? `; ${result.failed} lookup(s) failed` : ''}. Programming language is not provided by the public problem-details API.`);
+    } catch (error) {
+      setSyncMessage(error instanceof Error ? error.message : 'Could not fetch missing problem details.');
+    } finally {
+      setMetadataBusy(false);
+    }
+  };
 
   return <>
     <PageTitle kicker="PROBLEM SOLVING" title="LeetCode tracker" subtitle="Track accepted DSA solves toward your daily target while keeping attempts, SQL, Shell and other practice separate." action={<button className="primary-button" onClick={onAdd}><Plus size={16}/> Log a problem</button>}/>
@@ -414,7 +481,16 @@ function LeetCodePage({ data, selectedDate, setSelectedDate, onAdd, onEdit, onDe
     </div>
     <LeetCodeStatsPanel profileUrl={data.settings.leetcodeProfile}/>
     <section className="panel leetcode-today-panel">
-      <div className="panel-heading responsive-heading"><div><span className="section-kicker">DSA DAILY GOAL</span><h2>Daily DSA solve log</h2></div><input className="date-input" type="date" value={selectedDate} min={data.settings.trackingStart} max={localDateKey()} onChange={(event) => setSelectedDate(event.target.value)}/></div>
+      <div className="panel-heading responsive-heading">
+        <div><span className="section-kicker">DSA DAILY GOAL</span><h2>Daily DSA solve log</h2></div>
+        <div className="daily-sync-controls">
+          <input className="date-input" type="date" value={selectedDate} min={data.settings.trackingStart} max={localDateKey()} onChange={(event) => setSelectedDate(event.target.value)}/>
+          <button className="secondary-button small-button" onClick={() => void handleSyncSelectedDay()} disabled={syncBusy || metadataBusy}>
+            {syncBusy ? <RefreshCw className="spin" size={13}/> : <RefreshCw size={13}/>}
+            {syncBusy ? 'Syncing…' : 'Sync selected day'}
+          </button>
+        </div>
+      </div>
       <div className="date-progress-head"><div><strong>{entries.length} of {data.settings.dailyTarget}</strong><span> accepted DSA questions on {prettyDate(selectedDate)}</span></div><strong className="progress-percent">{dailyPercent}%</strong></div>
       <div className="progress-track tall"><div className="progress-fill purple-fill" style={{ width: `${dailyPercent}%` }}/></div>
       <div className="solve-slots">
@@ -425,17 +501,48 @@ function LeetCodePage({ data, selectedDate, setSelectedDate, onAdd, onEdit, onDe
         {entries.slice(data.settings.dailyTarget).map((entry) => <div className="solve-slot filled" key={entry.id}><div className="solve-slot-number"><Check size={15}/></div><div className="solve-slot-copy"><strong>{entry.title}</strong><span>{entry.difficulty} · Extra DSA solve</span></div><button className="subtle-icon" aria-label="Edit problem" onClick={() => onEdit(entry)}><Pencil size={13}/></button><a className="external-mini" href={entry.url} target="_blank" rel="noreferrer"><ExternalLink size={15}/></a></div>)}
       </div>
       {allDateEntries.some((item) => item.status === 'attempted' && item.category === 'DSA') && <p className="non-dsa-date-note">Attempts not counted: {allDateEntries.filter((item) => item.status === 'attempted' && item.category === 'DSA').map((item) => item.title).join(', ')}</p>}
-      <div className="note-strip"><Activity size={16}/><span>Only accepted DSA problems count toward this target. Attempts and non-DSA categories remain in your full history.</span></div>
+      {syncMessage && <p className="field-hint" role="status">{syncMessage}</p>}
+      <div className="note-strip"><Activity size={16}/><span>Sync selected day fetches LeetCode's recent accepted-submission feed and classifies questions using official problem metadata. The public feed is limited to the latest 20 accepted submissions.</span></div>
     </section>
     <section className="panel topic-practice-panel">
       <div className="panel-heading"><div><span className="section-kicker">THIS MONTH · ACCEPTED DSA</span><h2>Topics you've practised</h2><p className="panel-subtitle">Counts each topic once per accepted problem. This describes your logged practice, not a skill rating.</p></div><span className="topic-practice-total">{topicSummary.length} {topicSummary.length === 1 ? 'topic' : 'topics'}</span></div>
       {topicSummary.length ? <div className="topic-practice-grid">{topicSummary.map(([topic, count]) => <div className="topic-practice-row" key={topic}><span>{topic}</span><strong>{count} {count === 1 ? 'problem' : 'problems'}</strong></div>)}</div> : <div className="empty-inline"><Activity size={17}/><span>No topic-tagged accepted DSA problems logged this month yet.</span></div>}
     </section>
     <section className="panel all-problems-panel">
-      <div className="panel-heading"><div><span className="section-kicker">YOUR RECORD</span><h2>All logged problems</h2></div><div className="search-box"><Search size={15}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search title, topic, category…"/></div></div>
-      <ProblemTable entries={allFiltered} onEdit={onEdit} onDelete={onDelete}/>
+      <div className="panel-heading problem-list-heading">
+        <div><span className="section-kicker">YOUR RECORD</span><h2>All logged problems <span className="problem-record-count">({allFiltered.length})</span></h2></div>
+        <div className="problem-list-controls">
+          <select className="text-input problem-filter-select" aria-label="Filter category" value={categoryFilter} onChange={(event) => { setCategoryFilter(event.target.value as ProblemCategory | 'All'); setCurrentPage(1); }}>
+            <option value="All">All categories</option>
+            <option value="DSA">DSA</option>
+            <option value="Database / SQL">Database / SQL</option>
+            <option value="Shell">Shell</option>
+            <option value="Other">Other</option>
+          </select>
+          <div className="search-box"><Search size={15}/><input value={query} onChange={(event) => { setQuery(event.target.value); setCurrentPage(1); }} placeholder="Search title, topic…"/></div>
+          <button className="secondary-button small-button" onClick={() => void handleEnrichMissingDetails()} disabled={metadataBusy || syncBusy || needsMetadataCount === 0}>
+            {metadataBusy ? <RefreshCw className="spin" size={13}/> : <Search size={13}/>}
+            {metadataBusy ? `Fetching ${metadataProgress.completed}/${metadataProgress.total}…` : `Fetch missing details (${needsMetadataCount})`}
+          </button>
+        </div>
+      </div>
+      {metadataBusy && <div className="metadata-progress-track"><div className="metadata-progress-fill" style={{ width: metadataProgress.total ? `${metadataProgress.completed / metadataProgress.total * 100}%` : '0%' }}/></div>}
+      <ProblemTable entries={pageEntries} onEdit={onEdit} onDelete={onDelete}/>
+      <div className="problem-pagination">
+        <span>Showing {allFiltered.length ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, allFiltered.length)} of {allFiltered.length}</span>
+        <div className="problem-pagination-actions">
+          <label>Per page
+            <select className="text-input page-size-select" value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setCurrentPage(1); }}>
+              <option value={10}>10</option><option value={20}>20</option><option value={50}>50</option>
+            </select>
+          </label>
+          <button className="secondary-button small-button" disabled={currentPage <= 1} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}>Previous</button>
+          <span>Page {currentPage} of {pageCount}</span>
+          <button className="secondary-button small-button" disabled={currentPage >= pageCount} onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))}>Next</button>
+        </div>
+      </div>
     </section>
-    <div className="integration-note"><div className="integration-icon"><Link2 size={17}/></div><div><strong>Problem details lookup</strong><span>Find Details uses one public LeetCode GraphQL request when you click it. LeetCode may block or change this undocumented endpoint; failures do not save partial metadata.</span></div><a href={data.settings.leetcodeProfile} target="_blank" rel="noreferrer">Open profile <ExternalLink size={13}/></a></div>
+    <div className="integration-note"><div className="integration-icon"><Link2 size={17}/></div><div><strong>Problem details lookup</strong><span>Fetch missing details makes explicit, rate-limited public LeetCode metadata requests. Language is submission-specific and is not supplied by the public question metadata endpoint.</span></div><a href={data.settings.leetcodeProfile} target="_blank" rel="noreferrer">Open profile <ExternalLink size={13}/></a></div>
   </>;
 }
 
