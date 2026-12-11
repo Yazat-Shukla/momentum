@@ -52,5 +52,6 @@ export interface DailyAcceptedSubmissionResult extends RecentAcceptedSubmissionR
   day: string;
   timezone: string;
   fetchedCount: number;
+  recentSubmissions: RecentAcceptedSubmission[];
 }
 
