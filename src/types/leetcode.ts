@@ -47,3 +47,10 @@ export interface RecentAcceptedSubmissionResult {
   limit: number;
   limitReached: boolean;
 }
+
+export interface DailyAcceptedSubmissionResult extends RecentAcceptedSubmissionResult {
+  day: string;
+  timezone: string;
+  fetchedCount: number;
+}
+
