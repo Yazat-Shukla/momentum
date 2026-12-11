@@ -28,6 +28,15 @@ function formatTimestamp(value: string): string {
 }
 
 type MonthActivityDay = { key: string; day: number; count: number };
+type MonthActivityWeek = {
+  week: number;
+  startDay: number;
+  endDay: number;
+  submissions: number;
+  activeDays: number;
+  observedDays: number;
+  state: 'past' | 'current' | 'upcoming';
+};
 
 function activityForCurrentMonth(calendar: Record<string, number>, now = new Date()): MonthActivityDay[] {
   const year = now.getFullYear();
@@ -35,23 +44,64 @@ function activityForCurrentMonth(calendar: Record<string, number>, now = new Dat
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const counts = new Map<string, number>();
 
-  // LeetCode calendar keys are Unix seconds at midnight UTC. Always read them
-  // in UTC so the day never shifts with the computer's local timezone.
-  for (const [timestamp, count] of Object.entries(calendar)) {
+  // LeetCode calendar keys are Unix seconds at midnight UTC. Read them in UTC
+  // so a calendar entry cannot shift to the previous/next day locally.
+  for (const [timestamp, rawCount] of Object.entries(calendar)) {
     const parsedTimestamp = Number(timestamp);
     if (!Number.isFinite(parsedTimestamp)) continue;
     const date = new Date(parsedTimestamp * 1000);
     if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month) continue;
     const key = `${year}-${month + 1}-${date.getUTCDate()}`;
-    counts.set(key, (counts.get(key) ?? 0) + Number(count || 0));
+    const count = Math.max(0, Number(rawCount) || 0);
+    counts.set(key, (counts.get(key) ?? 0) + count);
   }
 
-  // Render the entire month, filling omitted zero-activity days with 0.
   return Array.from({ length: daysInMonth }, (_, index) => {
     const day = index + 1;
     const key = `${year}-${month + 1}-${day}`;
     return { key, day, count: counts.get(key) ?? 0 };
   });
+}
+
+function activityWeeksForCurrentMonth(
+  days: MonthActivityDay[],
+  now = new Date(),
+): MonthActivityWeek[] {
+  if (!days.length) return [];
+  const firstWeekday = new Date(now.getFullYear(), now.getMonth(), 1).getDay();
+  const weekCount = Math.ceil((firstWeekday + days.length) / 7);
+
+  return Array.from({ length: weekCount }, (_, index) => {
+    const startDay = Math.max(1, index * 7 - firstWeekday + 1);
+    const endDay = Math.min(days.length, (index + 1) * 7 - firstWeekday);
+    const state: MonthActivityWeek['state'] = endDay < now.getDate()
+      ? 'past'
+      : startDay > now.getDate()
+        ? 'upcoming'
+        : 'current';
+    const observedEndDay = state === 'past' ? endDay : state === 'current' ? now.getDate() : startDay - 1;
+    const observedDays = state === 'upcoming' ? 0 : Math.max(0, observedEndDay - startDay + 1);
+    const observedActivity = days.filter((day) => day.day >= startDay && day.day <= observedEndDay);
+
+    return {
+      week: index + 1,
+      startDay,
+      endDay,
+      submissions: observedActivity.reduce((total, day) => total + day.count, 0),
+      activeDays: observedActivity.filter((day) => day.count > 0).length,
+      observedDays,
+      state,
+    };
+  });
+}
+
+function activityLevel(count: number, maximum: number): number {
+  if (count <= 0) return 0;
+  const ratio = count / Math.max(1, maximum);
+  if (ratio <= 0.2) return 1;
+  if (ratio <= 0.4) return 2;
+  if (ratio <= 0.65) return 3;
+  return 4;
 }
 
 function calendarSummary(calendar: Record<string, number>) {
@@ -135,51 +185,18 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
   const tags = stats ? Object.entries(stats.tagCounts).sort((a, b) => b[1] - a[1]).slice(0, 6) : [];
   const calendar = stats?.submissionCalendar ?? {};
   const calendarAvailable = Object.keys(calendar).length > 0;
-  const monthActivity = stats && calendarAvailable ? activityForCurrentMonth(calendar) : [];
-  const currentMonthSubmissions = monthActivity.reduce((total, day) => total + day.count, 0);
-  const currentMonthActiveDays = monthActivity.filter((day) => day.count > 0).length;
+  const now = new Date();
+  const currentMonthLabel = monthLabel(now);
+  const monthActivity = stats && calendarAvailable ? activityForCurrentMonth(calendar, now) : [];
+  const currentMonthSubmissions = monthActivity.reduce((total, day) => total + (day.day <= now.getDate() ? day.count : 0), 0);
+  const currentMonthActiveDays = monthActivity.filter((day) => day.day <= now.getDate() && day.count > 0).length;
   const historicalCalendar = calendarAvailable ? calendarSummary(calendar) : null;
-  const maxDailySubmissions = Math.max(1, ...monthActivity.map((day) => day.count));
-  // Keep low-activity days visible without letting one or two submissions
-  // fill the chart. For this month, 2 submissions use 50% of the plot height.
-  const chartScaleMax = Math.max(4, Math.ceil(maxDailySubmissions * 1.5));
-  const chartWidth = 1000;
-  const chartLeft = 24;
-  const chartRight = 986;
-  const chartTop = 18;
-  const chartBottom = 168;
-  const chartStep = monthActivity.length ? (chartRight - chartLeft) / monthActivity.length : 0;
-  const chartPoints = monthActivity.map((day, index) => {
-    const rollingWindow = monthActivity.slice(Math.max(0, index - 6), index + 1);
-    const rollingAverage = rollingWindow.reduce((total, item) => total + item.count, 0) / rollingWindow.length;
-    return {
-      ...day,
-      x: chartLeft + chartStep * (index + 0.5),
-      y: chartBottom - (day.count / chartScaleMax) * (chartBottom - chartTop),
-      trendY: chartBottom - (rollingAverage / chartScaleMax) * (chartBottom - chartTop),
-    };
-  });
-  // The bars show exact daily counts; the smoother line is a trailing 7-day average.
-  // End the visible trend after the final non-zero rolling-average day instead
-  // of drawing a long, meaningless flat line across the rest of the month.
-  const lastActiveIndex = chartPoints.reduce(
-    (last, point, index) => point.count > 0 ? index : last,
-    -1,
-  );
-  const trendPoints = lastActiveIndex >= 0
-    ? chartPoints.slice(0, Math.min(chartPoints.length, lastActiveIndex + 8))
-    : [];
-  const trendPath = trendPoints.reduce((path, point, index) => {
-    if (index === 0) return `M ${point.x} ${point.trendY}`;
-    const previous = trendPoints[index - 1];
-    const dx = point.x - previous.x;
-    return `${path} C ${previous.x + dx / 3} ${previous.trendY}, ${point.x - dx / 3} ${point.trendY}, ${point.x} ${point.trendY}`;
-  }, '');
-  const firstTrendPoint = trendPoints[0];
-  const lastTrendPoint = trendPoints[trendPoints.length - 1];
-  const areaPath = trendPoints.length
-    ? `${trendPath} L ${lastTrendPoint.x} ${chartBottom} L ${firstTrendPoint.x} ${chartBottom} Z`
-    : '';
+  const monthWeeks = activityWeeksForCurrentMonth(monthActivity, now);
+  const maxDailySubmissions = Math.max(1, ...monthActivity.filter((day) => day.day <= now.getDate()).map((day) => day.count));
+  const maxWeeklySubmissions = Math.max(1, ...monthWeeks.filter((week) => week.state !== 'upcoming').map((week) => week.submissions));
+  const firstWeekday = new Date(now.getFullYear(), now.getMonth(), 1).getDay();
+  const trailingCalendarCells = (7 - ((firstWeekday + monthActivity.length) % 7)) % 7;
+  const monthShortLabel = new Intl.DateTimeFormat('en-IN', { month: 'short' }).format(now);
 
   return (
     <section className="panel lc-remote-panel">
@@ -232,9 +249,9 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
           <div className="lc-monthly-activity lc-monthly-activity-full">
             <div className="lc-monthly-heading">
               <div className="lc-monthly-title">
-                <span className="section-kicker">{monthLabel().toUpperCase()} ACTIVITY</span>
+                <span className="section-kicker">{currentMonthLabel.toUpperCase()} ACTIVITY</span>
                 <h3>Submission activity</h3>
-                <p>Daily submissions across the current month</p>
+                <p>Daily consistency and weekly progress at a glance</p>
               </div>
               <div className="lc-monthly-summary">
                 <div><strong>{calendarAvailable ? number(currentMonthSubmissions) : '—'}</strong><span>Submissions</span></div>
@@ -242,82 +259,89 @@ export default function LeetCodeStatsPanel({ profileUrl }: { profileUrl: string 
               </div>
             </div>
             {monthActivity.length ? (
-              <div className="lc-hybrid-chart">
-                <svg viewBox={`0 0 ${chartWidth} 220`} role="img" aria-label={`Daily LeetCode submissions during ${monthLabel()}`}>
-                  <defs>
-                    <linearGradient id="lc-hybrid-area" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#a995ff" stopOpacity=".42"/>
-                      <stop offset="100%" stopColor="#8a72e6" stopOpacity=".045"/>
-                    </linearGradient>
-                    <linearGradient id="lc-hybrid-bars" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#c5b3ff"/>
-                      <stop offset="100%" stopColor="#735bd2"/>
-                    </linearGradient>
-                    <linearGradient id="lc-hybrid-line" x1="0" y1="0" x2="1" y2="0">
-                      <stop offset="0%" stopColor="#c6b4ff"/>
-                      <stop offset="100%" stopColor="#8e75ed"/>
-                    </linearGradient>
-                    <filter id="lc-hybrid-glow" x="-100%" y="-100%" width="300%" height="300%">
-                      <feGaussianBlur stdDeviation="2" result="blur"/>
-                      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
-                    </filter>
-                  </defs>
-                  {[chartTop, (chartTop + chartBottom) / 2, chartBottom].map((y) => (
-                    <line key={y} x1={chartLeft} y1={y} x2={chartRight} y2={y} className="lc-chart-gridline"/>
-                  ))}
-                  {chartPoints.map((point) => {
-                    const barWidth = Math.min(19, chartStep * 0.62);
-                    return (
-                      <g key={`track-${point.key}`}>
-                        <title>{`${point.day} ${monthLabel()}: ${point.count} submissions`}</title>
-                        <rect
-                          x={point.x - barWidth / 2}
-                          y={chartTop}
-                          width={barWidth}
-                          height={chartBottom - chartTop}
-                          rx={barWidth / 2}
-                          fill="#34384d"
-                          opacity=".42"
-                        />
-                      </g>
-                    );
-                  })}
-                  {trendPoints.length > 0 && <path d={areaPath} fill="url(#lc-hybrid-area)"/>}
-                  {chartPoints.filter((point) => point.count > 0).map((point) => {
-                    const barWidth = Math.min(19, chartStep * 0.62);
-                    const barHeight = (point.count / chartScaleMax) * (chartBottom - chartTop);
-                    const activityRatio = Math.min(1, point.count / chartScaleMax);
-                    const violetOpacity = 0.48 + activityRatio * 0.40;
-                    const violetLightness = 68 - activityRatio * 8;
-                    const purpleGlow = 0.12 + activityRatio * 0.20;
-                    const glowBlur = 2 + activityRatio * 2;
-                    return (
-                      <g key={`bar-${point.key}`}>
-                        <title>{`${point.day} ${monthLabel()}: ${point.count} submissions`}</title>
-                        <rect
-                          x={point.x - barWidth / 2}
-                          y={chartBottom - barHeight}
-                          width={barWidth}
-                          height={barHeight}
-                          rx={barWidth / 2}
-                          fill={`hsla(255, 78%, ${violetLightness}%, ${violetOpacity})`}
-                          style={{ filter: `drop-shadow(0 0 ${glowBlur}px rgba(165, 143, 255, ${purpleGlow}))` }}
-                        />
-                      </g>
-                    );
-                  })}
-                  {trendPoints.length > 1 && <path d={trendPath} className="lc-chart-trend"/>}
-                  {chartPoints.filter((point) => point.count > 0).map((point) => (
-                    <circle key={point.key} cx={point.x} cy={point.trendY} r="4.5" className="lc-chart-point">
-                      <title>{`${point.day} ${monthLabel()}: ${point.count} submissions`}</title>
-                    </circle>
-                  ))}
-                  <line x1={chartLeft} y1={chartBottom + 9} x2={chartRight} y2={chartBottom + 9} className="lc-chart-baseline"/>
-                  {chartPoints.filter((point) => point.day === 1 || point.day % 5 === 0 || point.day === monthActivity.length).map((point) => (
-                    <text key={point.key} x={point.x} y="205" textAnchor="middle" className="lc-chart-day-label">{point.day}</text>
-                  ))}
-                </svg>
-                <div className="lc-chart-legend"><span><i className="lc-legend-bar"/> Daily submissions</span><span><i className="lc-legend-line"/> 7-day average</span><span className="lc-chart-hover-hint">Hover over a day for its count</span></div>
+              <div className="lc-activity-display">
+                <section className="lc-heatmap-side" aria-label="Monthly submission calendar">
+                  <div className="lc-activity-subheading">
+                    <div>
+                      <strong>Daily activity</strong>
+                      <span>Each square represents one day</span>
+                    </div>
+                    <div className="lc-heatmap-legend" aria-label="Less activity to more activity">
+                      <span>Less</span>
+                      {[0, 1, 2, 3, 4].map((level) => <i key={level} className={`lc-heatmap-swatch level-${level}`}/>)}
+                      <span>More</span>
+                    </div>
+                  </div>
+                  <div className="lc-heatmap-grid" role="grid" aria-label={`Daily LeetCode submissions for ${currentMonthLabel}`}>
+                    {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((weekday) => (
+                      <span className="lc-heatmap-weekday" role="columnheader" key={weekday}>{weekday}</span>
+                    ))}
+                    {Array.from({ length: firstWeekday }, (_, index) => (
+                      <span className="lc-heatmap-placeholder" aria-hidden="true" key={`leading-${index}`}/>
+                    ))}
+                    {monthActivity.map((day) => {
+                      const isFuture = day.day > now.getDate();
+                      const level = isFuture ? 0 : activityLevel(day.count, maxDailySubmissions);
+                      const dateLabel = `${monthShortLabel} ${day.day}`;
+                      const description = isFuture ? `${dateLabel}: upcoming` : `${dateLabel}: ${number(day.count)} submissions`;
+                      return (
+                        <div
+                          key={day.key}
+                          className={`lc-heatmap-day level-${level}${isFuture ? ' is-future' : ''}${day.day === now.getDate() ? ' is-today' : ''}`}
+                          role="gridcell"
+                          title={description}
+                          aria-label={description}
+                        >
+                          <span>{day.day}</span>
+                        </div>
+                      );
+                    })}
+                    {Array.from({ length: trailingCalendarCells }, (_, index) => (
+                      <span className="lc-heatmap-placeholder" aria-hidden="true" key={`trailing-${index}`}/>
+                    ))}
+                  </div>
+                  <p className="lc-heatmap-hint">Hover over a day to see its exact submission count. Today is outlined.</p>
+                </section>
+
+                <section className="lc-weekly-side" aria-label="Weekly submission overview">
+                  <div className="lc-activity-subheading lc-weekly-subheading">
+                    <div>
+                      <strong>Weekly overview</strong>
+                      <span>Totals follow the calendar weeks</span>
+                    </div>
+                  </div>
+                  <div className="lc-weekly-list">
+                    {monthWeeks.map((week) => {
+                      const isUpcoming = week.state === 'upcoming';
+                      const weekRange = week.startDay === week.endDay
+                        ? `${week.startDay} ${monthShortLabel}`
+                        : `${week.startDay}–${week.endDay} ${monthShortLabel}`;
+                      const activeLabel = isUpcoming
+                        ? 'Upcoming'
+                        : `${number(week.activeDays)} active / ${number(week.observedDays)} days${week.state === 'current' ? ' so far' : ''}`;
+                      const barWidth = isUpcoming ? 0 : week.submissions / maxWeeklySubmissions * 100;
+                      return (
+                        <div className={`lc-weekly-row${week.state === 'current' ? ' is-current' : ''}${isUpcoming ? ' is-upcoming' : ''}`} key={week.week}>
+                          <div className="lc-weekly-name">
+                            <strong>Week {week.week}</strong>
+                            <span>{weekRange}</span>
+                            {week.state === 'current' && <em>Current</em>}
+                          </div>
+                          <div className="lc-weekly-value">
+                            <strong>{isUpcoming ? '—' : number(week.submissions)}</strong>
+                            <span>submissions</span>
+                          </div>
+                          <div className="lc-weekly-progress">
+                            <div className="lc-weekly-meter" aria-hidden="true">
+                              <span style={{ width: `${barWidth}%` }}/>
+                            </div>
+                            <small>{activeLabel}</small>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
               </div>
             ) : <span className="lc-empty-tags">Calendar data is not in this saved snapshot. Select Refresh now to fetch it.</span>}
             {historicalCalendar && <p className="lc-monthly-caption">
