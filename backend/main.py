@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 import cache
-from leetcode import LeetCodeClient, UpstreamUnavailable, UserNotFound
+from leetcode import LeetCodeClient, UpstreamUnavailable, UserNotFound, filter_accepted_submissions_for_day
 from problem_meta import (
     ProblemNotFound as ProblemMetaNotFound,
     UpstreamUnavailable as ProblemMetaUnavailable,
@@ -236,6 +236,44 @@ async def recent_accepted_submissions(username: str):
         "submissions": submissions,
         "limit": 20,
         "limitReached": len(submissions) >= 20,
+    }
+
+
+@app.post("/api/users/{username}/submissions/daily")
+async def daily_accepted_submissions(
+    username: str,
+    day: str = Query(..., pattern=r"^\\d{4}-\\d{2}-\\d{2}$"),
+    timezone: str = Query("UTC", min_length=1, max_length=80),
+):
+    """Return recent accepted submissions for one local day, in the user's timezone."""
+    clean_username = validate_username(username)
+    try:
+        recent = await client.fetch_recent_accepted(clean_username, limit=20)
+        submissions = filter_accepted_submissions_for_day(recent, day, timezone)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "invalid_day_or_timezone", "message": str(exc)},
+        ) from exc
+    except UserNotFound as exc:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "user_not_found", "message": str(exc)},
+        ) from exc
+    except UpstreamUnavailable as exc:
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "upstream_failed", "message": str(exc)},
+        ) from exc
+
+    return {
+        "username": clean_username,
+        "day": day,
+        "timezone": timezone,
+        "submissions": submissions,
+        "fetchedCount": len(recent),
+        "limit": 20,
+        "limitReached": len(recent) >= 20,
     }
 
 
