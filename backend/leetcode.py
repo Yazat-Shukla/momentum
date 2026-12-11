@@ -10,6 +10,8 @@ call; retry count is controlled by the caller (main.py passes max_retries=1).
 """
 
 import asyncio
+from datetime import date, datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import json
 import os
 import random
@@ -70,6 +72,29 @@ class UpstreamUnavailable(Exception):
 
 def _truthy(value: str | None) -> bool:
     return (value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def filter_accepted_submissions_for_day(
+    rows: list[dict[str, Any]],
+    day: str,
+    timezone_name: str,
+) -> list[dict[str, Any]]:
+    """Filter accepted submission timestamps by a validated local calendar day."""
+    try:
+        target_day = date.fromisoformat(day)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("date must use YYYY-MM-DD format") from exc
+    try:
+        timezone = ZoneInfo(timezone_name)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ValueError("timezone must be a valid IANA timezone name") from exc
+
+    matched = []
+    for row in normalize_recent_accepted_submissions(rows):
+        submitted_day = datetime.fromtimestamp(row["timestamp"], tz=timezone).date()
+        if submitted_day == target_day:
+            matched.append(row)
+    return matched
 
 
 def normalize_recent_accepted_submissions(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
