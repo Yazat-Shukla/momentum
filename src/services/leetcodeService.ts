@@ -200,11 +200,12 @@ export async function fetchDailyAcceptedSubmissions(
       || typeof body.limit !== 'number'
       || typeof body.limitReached !== 'boolean'
       || !Array.isArray(body.submissions)
+      || !Array.isArray(body.recentSubmissions)
     ) {
       throw new LeetCodeApiError('The daily submissions API returned an unexpected response.');
     }
 
-    const submissions = body.submissions.filter((item): item is RecentAcceptedSubmissionResult['submissions'][number] => {
+    const isSubmission = (item: unknown): item is RecentAcceptedSubmissionResult['submissions'][number] => {
       if (!item || typeof item !== 'object') return false;
       const row = item as Record<string, unknown>;
       return typeof row.id === 'string'
@@ -213,7 +214,9 @@ export async function fetchDailyAcceptedSubmissions(
         && typeof row.timestamp === 'number'
         && Number.isFinite(row.timestamp)
         && row.timestamp > 0;
-    });
+    };
+    const submissions = body.submissions.filter(isSubmission);
+    const recentSubmissions = body.recentSubmissions.filter(isSubmission);
 
     return {
       username: body.username,
@@ -223,6 +226,7 @@ export async function fetchDailyAcceptedSubmissions(
       limit: body.limit,
       limitReached: body.limitReached,
       submissions,
+      recentSubmissions,
     };
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
