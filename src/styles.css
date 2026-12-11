@@ -330,7 +330,7 @@ select.text-input {
 }
 
 
-/* Full-width hybrid monthly LeetCode activity chart */
+/* Monthly LeetCode activity: calendar heatmap + weekly overview */
 .lc-monthly-activity-full {
   margin-top: 20px;
   padding: 19px 0 0;
@@ -343,6 +343,7 @@ select.text-input {
 .lc-monthly-title {
   display: grid;
   gap: 4px;
+  min-width: 0;
 }
 .lc-monthly-title h3 {
   margin: 2px 0 0;
@@ -359,6 +360,7 @@ select.text-input {
 .lc-monthly-summary {
   display: flex;
   gap: 9px;
+  flex: 0 0 auto;
 }
 .lc-monthly-summary > div {
   min-width: 94px;
@@ -378,100 +380,226 @@ select.text-input {
   color: #9295ac;
   font-size: 11.25px;
 }
-.lc-hybrid-chart {
-  position: relative;
-  overflow: hidden;
-  padding: 12px 12px 9px;
+.lc-activity-display {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr);
+  gap: 18px;
+  min-width: 0;
+  padding: 17px;
   border: 1px solid rgba(73,76,104,.54);
   border-radius: 12px;
   background:
-    radial-gradient(ellipse at 14% 0%,rgba(145,117,237,.11),transparent 48%),
+    radial-gradient(ellipse at 12% 5%,rgba(145,117,237,.10),transparent 44%),
     linear-gradient(145deg,rgba(27,30,45,.82),rgba(20,23,35,.72));
 }
-.lc-hybrid-chart svg {
-  display: block;
-  width: 100%;
-  height: auto;
-  overflow: visible;
+.lc-heatmap-side,
+.lc-weekly-side {
+  min-width: 0;
 }
-.lc-chart-gridline {
-  stroke: rgba(102,106,132,.24);
-  stroke-width: 1;
-  stroke-dasharray: 4 7;
+.lc-heatmap-side {
+  padding-right: 16px;
+  border-right: 1px solid rgba(73,76,104,.38);
 }
-.lc-chart-trend {
-  fill: none;
-  stroke: url(#lc-hybrid-line);
-  stroke-width: 3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  filter: drop-shadow(0 0 5px rgba(157,132,255,.48));
+.lc-activity-subheading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
 }
-.lc-chart-point {
-  fill: #e2d8ff;
-  stroke: #8066d7;
-  stroke-width: 2;
-  filter: url(#lc-hybrid-glow);
+.lc-activity-subheading > div:first-child {
+  display: grid;
+  gap: 4px;
 }
-.lc-chart-baseline {
-  stroke: rgba(115,119,148,.38);
-  stroke-width: 1;
+.lc-activity-subheading strong {
+  color: #e5e2f5;
+  font-size: 13px;
+  font-weight: 700;
 }
-.lc-chart-day-label {
-  fill: #858aa2;
-  font-size: 12.5px;
-  font-weight: 500;
+.lc-activity-subheading span {
+  color: #858aa0;
+  font-size: 10.5px;
 }
-.lc-chart-legend {
+.lc-heatmap-legend {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 17px;
-  padding: 5px 7px 0;
-  color: #9296aa;
-  font-size: 11.25px;
+  gap: 5px;
+  flex-wrap: nowrap;
 }
-.lc-chart-legend > span {
-  display: inline-flex;
+.lc-heatmap-legend > span {
+  color: #858aa0;
+  font-size: 9px;
+}
+.lc-heatmap-swatch {
+  display: block;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  flex: 0 0 auto;
+}
+.lc-heatmap-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: clamp(5px, .65vw, 8px);
+  width: 100%;
+  max-width: 560px;
+}
+.lc-heatmap-weekday {
+  min-width: 0;
+  padding-bottom: 2px;
+  color: #858aa0;
+  font-size: 10px;
+  text-align: center;
+}
+.lc-heatmap-day,
+.lc-heatmap-placeholder {
+  width: 100%;
+  max-width: 66px;
+  aspect-ratio: 1 / 1;
+  justify-self: center;
+  border-radius: 7px;
+}
+.lc-heatmap-day {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  border: 1px solid transparent;
+  color: #f1edff;
+  font-size: 12px;
+  font-weight: 650;
+  transition: transform .15s ease, border-color .15s ease, filter .15s ease;
+}
+.lc-heatmap-day:hover {
+  transform: translateY(-2px);
+  border-color: rgba(224,214,255,.55);
+  filter: brightness(1.14);
+  z-index: 1;
+}
+.lc-heatmap-day.is-today {
+  outline: 1px solid #d5c7ff;
+  outline-offset: 2px;
+}
+.lc-heatmap-day.is-future {
+  color: #646a80;
+  background: rgba(58,62,81,.16);
+  border: 1px dashed rgba(105,110,137,.23);
+  opacity: .62;
+}
+.lc-heatmap-day.level-0,
+.lc-heatmap-swatch.level-0 { background: rgba(65,68,91,.42); }
+.lc-heatmap-day.level-1,
+.lc-heatmap-swatch.level-1 { background: rgba(112,83,184,.32); }
+.lc-heatmap-day.level-2,
+.lc-heatmap-swatch.level-2 { background: rgba(125,88,211,.52); }
+.lc-heatmap-day.level-3,
+.lc-heatmap-swatch.level-3 { background: rgba(139,91,229,.74); }
+.lc-heatmap-day.level-4,
+.lc-heatmap-swatch.level-4 { background: linear-gradient(145deg,#b69cff,#8158d6); }
+.lc-heatmap-hint {
+  margin: 12px 0 0;
+  color: #777d94;
+  font-size: 10px;
+  line-height: 1.5;
+}
+.lc-weekly-subheading {
+  margin-bottom: 10px;
+}
+.lc-weekly-list {
+  display: grid;
+  gap: 8px;
+}
+.lc-weekly-row {
+  display: grid;
+  grid-template-columns: minmax(66px, .78fr) minmax(57px, .55fr) minmax(100px, 1fr);
   align-items: center;
-  gap: 7px;
+  gap: 9px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 8px 10px;
+  border: 1px solid rgba(65,69,92,.52);
+  border-radius: 9px;
+  background: rgba(31,34,49,.52);
 }
-.lc-legend-bar {
-  width: 9px;
-  height: 9px;
-  border-radius: 3px;
-  background: linear-gradient(145deg,#c5b3ff,#735bd2);
-  box-shadow: 0 0 8px rgba(163,139,255,.25);
+.lc-weekly-row.is-current {
+  border-color: rgba(157,136,239,.56);
+  background: linear-gradient(100deg,rgba(104,84,177,.20),rgba(37,38,57,.74));
+  box-shadow: inset 2px 0 rgba(178,158,255,.85);
 }
-.lc-legend-line {
-  width: 17px;
-  height: 3px;
-  border-radius: 3px;
-  background: linear-gradient(90deg,#c6b4ff,#8e75ed);
-  box-shadow: 0 0 7px rgba(163,139,255,.35);
+.lc-weekly-row.is-upcoming {
+  opacity: .55;
 }
-.lc-chart-hover-hint {
-  margin-left: auto;
-  color: #737990;
+.lc-weekly-name,
+.lc-weekly-value,
+.lc-weekly-progress {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+.lc-weekly-name strong {
+  color: #e2dff1;
+  font-size: 10.5px;
+}
+.lc-weekly-name span,
+.lc-weekly-value span,
+.lc-weekly-progress small {
+  color: #858aa0;
+  font-size: 9px;
+  line-height: 1.35;
+}
+.lc-weekly-name em {
+  width: fit-content;
+  color: #c5b7ff;
+  font-size: 8px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: .5px;
+  text-transform: uppercase;
+}
+.lc-weekly-value strong {
+  color: #f0eaff;
+  font-size: 17px;
+  line-height: 1;
+}
+.lc-weekly-progress {
+  gap: 6px;
+}
+.lc-weekly-meter {
+  height: 5px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 20px;
+  background: rgba(75,78,103,.52);
+}
+.lc-weekly-meter span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg,#8268d9,#b59cff);
+  transition: width .25s ease;
 }
 .lc-monthly-activity-full .lc-monthly-caption {
   margin-top: 10px;
   font-size: 11.25px;
+  line-height: 1.5;
 }
-@media (max-width: 760px) {
-  .lc-monthly-summary > div {
-    min-width: 78px;
-    padding: 8px 9px;
+@media (max-width: 900px) {
+  .lc-activity-display {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
   }
-  .lc-chart-legend {
-    gap: 10px;
+  .lc-heatmap-side {
+    max-width: 610px;
+    padding-right: 0;
+    padding-bottom: 17px;
+    border-right: 0;
+    border-bottom: 1px solid rgba(73,76,104,.38);
   }
-  .lc-chart-hover-hint {
-    width: 100%;
-    margin-left: 0;
+  .lc-weekly-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-@media (max-width: 480px) {
+@media (max-width: 600px) {
   .lc-monthly-activity-full .lc-monthly-heading {
     align-items: flex-start;
     flex-direction: column;
@@ -481,49 +609,40 @@ select.text-input {
   }
   .lc-monthly-summary > div {
     flex: 1;
+    min-width: 0;
   }
-  .lc-hybrid-chart {
-    padding: 8px 5px 8px;
+  .lc-activity-display {
+    padding: 12px;
+    gap: 14px;
   }
-  .lc-chart-day-label {
-    font-size: 13.75px;
+  .lc-heatmap-grid {
+    gap: 5px;
+  }
+  .lc-heatmap-day,
+  .lc-heatmap-placeholder {
+    max-width: 48px;
+    border-radius: 6px;
+  }
+  .lc-weekly-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lc-weekly-row {
+    grid-template-columns: minmax(66px, .8fr) minmax(57px, .55fr) minmax(90px, 1fr);
+    gap: 7px;
+    padding: 8px;
+  }
+}
+@media (max-width: 360px) {
+  .lc-heatmap-legend {
+    width: 100%;
+  }
+  .lc-weekly-row {
+    grid-template-columns: 64px 54px minmax(75px, 1fr);
+    gap: 6px;
   }
 }
 
-
-/* Refined chart treatment: stronger area tint, clearer bars and softer grid. */
-.lc-hybrid-chart {
-  padding: 16px 16px 11px;
-  background:
-    radial-gradient(ellipse at 12% 8%,rgba(151,125,245,.16),transparent 42%),
-    linear-gradient(145deg,rgba(29,32,49,.96),rgba(19,22,35,.92));
-  border-color: rgba(112,99,164,.42);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.025), 0 12px 30px rgba(0,0,0,.12);
-}
-.lc-chart-gridline {
-  stroke: rgba(132,126,167,.22);
-  stroke-dasharray: 3 8;
-}
-.lc-chart-trend {
-  stroke-width: 3.4;
-  filter: drop-shadow(0 0 7px rgba(157,132,255,.58));
-}
-.lc-chart-point {
-  stroke-width: 2.5;
-  filter: drop-shadow(0 0 5px rgba(172,148,255,.72));
-}
-.lc-legend-bar {
-  box-shadow: 0 0 10px rgba(163,139,255,.35);
-}
-.lc-chart-baseline {
-  stroke: rgba(155,148,190,.42);
-}
-@media (max-width: 760px) {
-  .lc-hybrid-chart { padding: 10px 8px 9px; }
-}
-
-
-/* Reliability-release UI: solved/attempted status and editable roadmap milestones */
+/* Reliability-release UI:/* Reliability-release UI: solved/attempted status and editable roadmap milestones */
 .problem-status-pill {
   display: inline-flex;
   align-items: center;
